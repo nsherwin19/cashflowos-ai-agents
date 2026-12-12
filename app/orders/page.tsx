@@ -3,6 +3,8 @@
 import { supabase } from '@/lib/supabase'
 import { getProducts, getSettings, signedUrl, soldOut, STATUS_LABEL, waLink, paidMessage, type Order } from '@/lib/shop'
 import { rm } from '@/lib/records'
+import { pricingRows } from '@/lib/shop-pricing'
+import { mapsReady } from '@/lib/shop-maps'
 import Stat from '@/app/_components/Stat'
 import { OrderActions, StockRow, ShopSettingsForm, CopyLink } from './OrdersClient'
 
@@ -73,6 +75,8 @@ export default async function Orders({ searchParams }: { searchParams: Promise<{
                   <ul className="ord-items">
                     {o.items.map((l, j) => <li key={j}>{l.qty}× {l.variant || l.name} <span>{rm(l.line_total)}</span></li>)}
                   </ul>
+                  {o.pricing ? pricingRows(o.pricing).map(r => <p key={r.label} className="ord-meta">{r.label}: {r.amount < 0 ? '−' : ''}{rm(Math.abs(r.amount))}</p>) : null}
+                  {o.pricing && o.pricing.delivery_fee === null ? <p className="ord-meta">🚚 Delivery fee: not charged yet — agree it on WhatsApp</p> : null}
                   <p className="ord-total">Total <b>{rm(o.total)}</b></p>
                   {o.address && <p className="ord-meta">📍 {o.address}</p>}
                   {o.delivery && <p className="ord-meta">🚚 {o.delivery}</p>}
@@ -102,7 +106,7 @@ export default async function Orders({ searchParams }: { searchParams: Promise<{
       </div>
 
       <h2 className="ph2">Shop settings</h2>
-      <ShopSettingsForm s={{ ...settings, hasQr: !!settings.qr_path }} />
+      <ShopSettingsForm s={{ ...settings, hasQr: !!settings.qr_path, maps: mapsReady() }} />
     </>
   )
 }

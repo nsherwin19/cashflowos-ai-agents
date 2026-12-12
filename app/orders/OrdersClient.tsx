@@ -85,7 +85,10 @@ async function shrinkQr(file: File): Promise<File> {
   } catch { return file } finally { URL.revokeObjectURL(url) }
 }
 
-export function ShopSettingsForm({ s }: { s: { orders_open: boolean; payee_name: string; announcement: string; delivery_slots: string[]; hasQr: boolean } }) {
+type Cfg = { orders_open: boolean; payee_name: string; announcement: string; delivery_slots: string[]; hasQr: boolean; maps: boolean
+  discount_tiers: { over: number; pct: number }[]; promo: { code: string; pct: number; active: boolean } | null
+  delivery: { anchor: string; bands: { upto: number; fee: number }[] } }
+export function ShopSettingsForm({ s }: { s: Cfg }) {
   const [pending, start] = useTransition()
   const [msg, setMsg] = useState('')
   const [qrPreview, setQrPreview] = useState<string | null>(null)
@@ -110,6 +113,17 @@ export function ShopSettingsForm({ s }: { s: { orders_open: boolean; payee_name:
         <textarea name="announcement" rows={2} defaultValue={s.announcement} /></label>
       <label className="ss-row"><span><b>Delivery choices</b> — one per line</span>
         <textarea name="delivery_slots" rows={5} defaultValue={s.delivery_slots.join('\n')} /></label>
+      <label className="ss-row"><span><b>Order discounts</b> — one per line: <code>above RM = % off</code> (whole order, before delivery)</span>
+        <textarea name="discount_tiers" rows={3} defaultValue={s.discount_tiers.map(t => `${t.over} = ${t.pct}`).join('\n')} /></label>
+      <div className="ss-grid">
+        <label className="ss-row"><span><b>Promo code</b></span><input name="promo_code" defaultValue={s.promo?.code ?? ''} placeholder="e.g. DURYUANVIP" /></label>
+        <label className="ss-row"><span><b>Extra % off</b></span><input name="promo_pct" inputMode="decimal" defaultValue={s.promo?.pct ?? 5} /></label>
+        <label className="ss-row check"><input type="checkbox" name="promo_active" defaultChecked={s.promo?.active ?? false} /> <span>Code works</span></label>
+      </div>
+      <label className="ss-row"><span><b>Delivery starts from</b>{s.maps ? '' : ' — ⚠️ Google Maps key not set yet, so customers are told you’ll WhatsApp the fee'}</span>
+        <input name="delivery_anchor" defaultValue={s.delivery.anchor} /></label>
+      <label className="ss-row"><span><b>Delivery fee by driving distance</b> — one per line: <code>up to km = RM</code>. Further than the last line can’t order.</span>
+        <textarea name="delivery_bands" rows={3} defaultValue={s.delivery.bands.map(b => `${b.upto} = ${b.fee}`).join('\n')} /></label>
       <div className="ss-save"><button className="btn" disabled={pending}>{pending ? 'Saving…' : 'Save settings'}</button>{msg && <span className="ord-msg">{msg}</span>}</div>
     </form>
   )

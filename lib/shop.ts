@@ -4,6 +4,8 @@ import { createHash, randomBytes } from 'node:crypto'
 import { supabase } from './supabase'
 import { sendMessage, sendWithButtons } from './telegram'
 import { rm } from './records'
+import { priceOrder, pricingRows, deliveryFee, maxKm, round2, type DiscountTier, type Promo, type DeliverySettings, type Pricing } from './shop-pricing'
+import { mapsReady, readQuote } from './shop-maps'
 
 // ============================================================
 // YUAN SHOP — shared server logic for the public order page, the receipt
@@ -23,9 +25,13 @@ export type Order = {
   address: string | null; delivery: string | null; note: string | null; items: OrderLine[]
   total: number; status: string; receipt_path: string | null; receipt_sha256: string | null
   ai_check: ReceiptCheck | null; customer_id: number | null; cash_in_id: number | null
-  paid_at: string | null; decided_by: string | null
+  paid_at: string | null; decided_by: string | null; pricing: Pricing | null
 }
-export type ShopSettings = { orders_open: boolean; payee_name: string; announcement: string; delivery_slots: string[]; qr_path: string | null }
+export type ShopSettings = {
+  orders_open: boolean; payee_name: string; announcement: string; delivery_slots: string[]; qr_path: string | null
+  discount_tiers: DiscountTier[]; promo: Promo | null; delivery: DeliverySettings
+}
+const DEFAULT_DELIVERY: DeliverySettings = { anchor: 'AEON Cheras Selatan, Jalan Cheras Perdana, 43200 Balakong, Selangor', bands: [{ upto: 10, fee: 10 }, { upto: 20, fee: 15 }, { upto: 30, fee: 20 }] }
 
 export const STATUS_LABEL: Record<string, string> = {
   awaiting_payment: 'Waiting for payment',
@@ -56,8 +62,14 @@ export async function getSettings(): Promise<ShopSettings> {
     announcement: typeof m.announcement === 'string' ? m.announcement : '',
     delivery_slots: Array.isArray(m.delivery_slots) ? m.delivery_slots.map(String) : [],
     qr_path: typeof m.qr_path === 'string' && m.qr_path ? m.qr_path : null,
+    discount_tiers: Array.isArray(m.discount_tiers) ? m.discount_tiers.map((t: any) => ({ over: Number(t.over), pct: Number(t.pct) })).filter((t: DiscountTier) => t.over >= 0 && t.pct > 0 && t.pct < 100) : [],
+    promo: m.promo && typeof m.promo.code === 'string' ? { code: m.promo.code, pct: Number(m.promo.pct) || 0, active: m.promo.active !== false } : null,
+    delivery: m.delivery && Array.isArray(m.delivery.bands) && m.delivery.anchor
+      ? { anchor: String(m.delivery.anchor), bands: m.delivery.bands.map((b: any) => ({ upto: Number(b.upto), fee: Number(b.fee) })).filter((b: { upto: number; fee: number }) => b.upto > 0 && b.fee >= 0) }
+      : DEFAULT_DELIVERY,
   }
 }
+export const getShopConfig = getSettings
 
 export async function setSetting(key: string, value: unknown) {
   const { error } = await supabase.from('shop_settings').upsert({ key, value }, { onConflict: 'key' })
@@ -80,7 +92,6 @@ export function linePrice(p: Product, qty: number, variantKey?: string | null): 
   }
   return { total: round2(p.price * qty), units: qty, label: null }
 }
-const round2 = (n: number) => Math.round(n * 100) / 100
 
 const CODE_CHARS = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789' // no 0/O/1/I mix-ups
 function newCode() {
@@ -91,9 +102,10 @@ function newCode() {
 export type PlaceInput = {
   name: string; phone: string; address: string; delivery: string; note: string
   cart: { id: string; variant?: string | null; qty: number }[]
+  promo?: string; quote?: string
 }
 export type PlaceResult =
-  | { ok: true; code: string; token: string; total: number }
+  | { ok: true; code: string; token: string; total: number; pricing: Pricing }
   | { ok: false; error: string; product?: string }
 
 export async function placeOrder(input: PlaceInput): Promise<PlaceResult> {
@@ -116,7 +128,20 @@ export async function placeOrder(input: PlaceInput): Promise<PlaceResult> {
     if (!pr) return { ok: false, error: `Please check the quantity for ${p.name}.` }
     lines.push({ id: p.id, name: p.name, variant: pr.label, qty: Number(c.qty), units: pr.units, line_total: pr.total })
   }
-  const total = round2(lines.reduce((s, l) => s + l.line_total, 0))
+  // Delivery: the distance comes from a signed quote made by /api/shop/delivery.
+  let delivery: { fee: number | null; km: number | null } = { fee: null, km: null }
+  if (mapsReady()) {
+    const q = readQuote(input.quote || '')
+    if (!q) return { ok: false, error: 'Please pick your address from the list so we can work out the delivery fee.' }
+    const fee = deliveryFee(q.km, settings.delivery.bands)
+    if (fee === null) return { ok: false, error: `Sorry — that address is outside our delivery area (up to ${maxKm(settings.delivery.bands)} km).` }
+    delivery = { fee, km: q.km }
+  }
+  if (input.promo?.trim() && !(settings.promo?.active && input.promo.trim().toUpperCase() === settings.promo.code.toUpperCase())) {
+    return { ok: false, error: 'That promo code isn’t valid.' }
+  }
+  const pricing = priceOrder(lines.reduce((s, l) => s + l.line_total, 0), settings.discount_tiers, settings.promo, input.promo || null, delivery)
+  const total = pricing.total
   const token = randomBytes(18).toString('base64url')
 
   for (let attempt = 0; attempt < 3; attempt++) {
@@ -127,6 +152,7 @@ export async function placeOrder(input: PlaceInput): Promise<PlaceResult> {
         address: input.address.trim().slice(0, 300),
         delivery: input.delivery.trim().slice(0, 80),
         note: input.note.trim().slice(0, 300),
+        pricing,
       },
       p_lines: lines,
     })
@@ -142,9 +168,11 @@ export async function placeOrder(input: PlaceInput): Promise<PlaceResult> {
     notifyOwner(
       `🛒 <b>New order ${code}</b>\n${esc(name)} · ${esc(phone)}\n` +
       lines.map(l => `• ${l.qty}× ${esc(l.variant || l.name)} — ${rm(l.line_total)}`).join('\n') +
+      pricingRows(pricing).map(r => `\n${esc(r.label)}: ${r.amount < 0 ? '−' : ''}${rm(Math.abs(r.amount))}`).join('') +
+      (pricing.delivery_fee === null ? '\n🚚 Delivery fee: to confirm' : '') +
       `\n<b>Total ${rm(total)}</b>\n🚚 ${esc(input.delivery || '—')}\n⏳ Waiting for their payment receipt.`,
     ).catch(() => {})
-    return { ok: true, code, token, total }
+    return { ok: true, code, token, total, pricing }
   }
   return { ok: false, error: 'Something went wrong — please try again.' }
 }
@@ -314,7 +342,7 @@ export async function submitReceipt(code: string, token: string, bytes: Buffer, 
 // Business line for the dashboard filter. A mixed order goes on the line of its
 // biggest item (by RM), never split.
 const LINE_OF: Record<string, string> = {
-  royale: 'duryuan', taster: 'duryuan', mangosteen: 'duryuan', pulasan: 'duryuan', rambutan: 'duryuan',
+  royale: 'duryuan', taster: 'duryuan', musangking: 'duryuan', blackthorn: 'duryuan', mangosteen: 'duryuan', pulasan: 'duryuan', rambutan: 'duryuan',
   passionfruit: 'passionfruit', honey: 'honey',
 }
 export function orderLine(items: OrderLine[]): string {
@@ -394,7 +422,7 @@ export function findProduct(products: Product[], q: string): Product[] {
   if (!s) return []
   const exact = products.filter(p => norm(p.id) === s || norm(p.name) === s)
   if (exact.length) return exact
-  const alias: Record<string, string> = { durian: 'royale', mk: 'royale', musangking: 'royale', passion: 'passionfruit', goldenpassionfruit: 'passionfruit', manggis: 'mangosteen' }
+  const alias: Record<string, string> = { durian: 'royale', mk: 'musangking', msk: 'musangking', bt: 'blackthorn', durihitam: 'blackthorn', duryuan: 'royale', passion: 'passionfruit', goldenpassionfruit: 'passionfruit', manggis: 'mangosteen' }
   if (alias[s]) return products.filter(p => p.id === alias[s])
   return products.filter(p => norm(p.name).includes(s) || s.includes(norm(p.id)))
 }

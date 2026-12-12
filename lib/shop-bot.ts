@@ -20,7 +20,7 @@ export const SHOP_TOOLS = [
     description:
       'Change ONE product on the online order page — goes live immediately. Use when the owner says things like ' +
       '"Royale sold out", "no more mangosteen", "taster back in stock", "passionfruit 20kg left", "mangosteen RM18 now", ' +
-      '"hide pulasan". Product names: royale (durian, Musang King boxes), taster (500g durian), passionfruit, honey, ' +
+      '"hide pulasan". Product names: royale (1kg mixed durian), taster (500g mixed durian), musangking (500g Musang King), blackthorn (500g Black Thorn), passionfruit, honey, ' +
       'mangosteen, pulasan, rambutan. Set only the fields the owner mentioned. stock = units left (boxes/kg/bottles); ' +
       'use stock null to stop counting. Giving a stock number > 0 also marks it back in stock.',
     input_schema: {

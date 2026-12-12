@@ -1,6 +1,7 @@
 import type { Metadata } from 'next'
 import { getOrder, getSettings, STATUS_LABEL } from '@/lib/shop'
 import { PayStep } from '../OrderApp'
+import { pricingRows } from '@/lib/shop-pricing'
 
 export const dynamic = 'force-dynamic'
 export const metadata: Metadata = { title: 'Your order · Yuan Family Orchard' }
@@ -24,6 +25,7 @@ export default async function OrderStatus({ params, searchParams }: { params: Pr
         <PayStep
           code={order.code} token={order.token} total={order.total}
           items={order.items.map(l => ({ label: l.variant || l.name, qty: l.qty, total: l.line_total }))}
+          extras={order.pricing ? pricingRows(order.pricing) : []} feeToConfirm={!!order.pricing && order.pricing.delivery_fee === null}
           initialStatus={order.status} statusLabel={STATUS_LABEL[order.status] || order.status}
           hasQr={!!settings.qr_path} payee={settings.payee_name}
         />

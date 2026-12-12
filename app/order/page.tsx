@@ -1,11 +1,12 @@
 import type { Metadata } from 'next'
 import { getProducts, getSettings, soldOut } from '@/lib/shop'
 import OrderApp, { type ShopItem } from './OrderApp'
+import { mapsReady } from '@/lib/shop-maps'
 
 export const dynamic = 'force-dynamic'
 export const metadata: Metadata = {
   title: 'Order · Yuan Family Orchard',
-  description: 'Fresh durian, mangosteen and golden passionfruit — from our orchard to your table.',
+  description: 'DURYUÁN season — fresh durian from our own orchard to your table.',
 }
 
 // PUBLIC order page. Stock is read live from the database Apple updates.
@@ -24,6 +25,10 @@ export default async function OrderPage() {
       slots={settings.delivery_slots}
       hasQr={!!settings.qr_path}
       payee={settings.payee_name}
+      tiers={settings.discount_tiers}
+      hasPromo={!!settings.promo?.active}
+      maps={mapsReady()}
+      maxKm={Math.max(0, ...settings.delivery.bands.map(b => b.upto))}
     />
   )
 }

@@ -23,6 +23,7 @@ export async function POST(req: Request) {
   const res = await placeOrder({
     name: str(b.name), phone: str(b.phone), address: str(b.address),
     delivery: str(b.delivery), note: str(b.note), cart,
+    promo: str(b.promo).slice(0, 40), quote: str(b.quote).slice(0, 600),
   })
   return Response.json(res, { status: res.ok ? 200 : 400 })
 }

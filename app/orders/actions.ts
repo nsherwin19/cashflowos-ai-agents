@@ -65,6 +65,16 @@ export async function saveShopSettings(fd: FormData): Promise<Res> {
   await setSetting('payee_name', str('payee_name').slice(0, 80))
   await setSetting('announcement', str('announcement').slice(0, 300))
   await setSetting('delivery_slots', str('delivery_slots').split('\n').map(s => s.trim()).filter(Boolean).slice(0, 12))
+  const pairs = (k: string) => str(k).split('\n').map(l => l.split(/[=:]/).map(v => Number(v.replace(/[^\d.]/g, '')))).filter(p => p.length === 2 && p.every(Number.isFinite))
+  const tiers = pairs('discount_tiers').filter(([o, p]) => o >= 0 && p > 0 && p < 100).map(([over, pct]) => ({ over, pct })).sort((x, y) => x.over - y.over)
+  await setSetting('discount_tiers', tiers)
+  const code = str('promo_code').toUpperCase().replace(/[^A-Z0-9-]/g, '').slice(0, 24)
+  const pct = Number(str('promo_pct'))
+  await setSetting('promo', { code, pct: Number.isFinite(pct) && pct > 0 && pct < 100 ? pct : 0, active: !!code && fd.get('promo_active') === 'on' })
+  const bands = pairs('delivery_bands').filter(([k, f]) => k > 0 && f >= 0).map(([upto, fee]) => ({ upto, fee })).sort((x, y) => x.upto - y.upto)
+  const anchor = str('delivery_anchor').slice(0, 200)
+  if (!anchor || !bands.length) return { ok: false, message: 'Delivery needs a starting address and at least one distance line.' }
+  await setSetting('delivery', { anchor, bands })
 
   const qr = fd.get('qr')
   if (qr instanceof File && qr.size > 0) {
