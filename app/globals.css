@@ -879,3 +879,4 @@ body.bare { background: var(--navy); }
   .perf-body { padding: 12px; }
   .perf-tbl td, .perf-tbl th { white-space: normal; }
 }
+.ord-wa { margin: 2px 0 8px; background: #25D366; } .ord-wa:hover:not(:disabled) { background: #1DA851; }

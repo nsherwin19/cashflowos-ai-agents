@@ -1,11 +1,12 @@
 import Anthropic from '@anthropic-ai/sdk'
 import { SHOP_TOOLS, SHOP_TOOL_NAMES, runShopTool } from '@/lib/shop-bot'
-import { bookPaid, rejectOrder, esc } from '@/lib/shop'
+import { bookPaid, rejectOrder, esc, waLink, paidMessage } from '@/lib/shop'
 import { after } from 'next/server'
 import { createHash } from 'crypto'
 import { supabase, supabaseConfigured } from '@/lib/supabase'
 import {
   sendMessage,
+  sendWithButtons,
   answerCallbackQuery,
   editMessageReplyMarkup,
   getFilePath,
@@ -158,13 +159,14 @@ async function handleCallback(cb: any): Promise<Response> {
       await answerCallbackQuery(cbId, 'Unknown button.')
       return Response.json({ ok: true })
     }
-    const { data: o } = await supabase.from('shop_orders').select('code,total,status').eq('id', orderId).maybeSingle()
+    const { data: o } = await supabase.from('shop_orders').select('code,total,status,name,phone').eq('id', orderId).maybeSingle()
     if (!o) { await answerCallbackQuery(cbId, 'Order not found.'); return Response.json({ ok: true }) }
     if (what === 'ok') {
       const done = await bookPaid(orderId, `telegram:${fromId}`)
       await answerCallbackQuery(cbId, done ? 'Booked ✅' : 'Already handled.')
       if (chatId && messageId) await editMessageReplyMarkup(chatId, messageId)
-      if (chatId && done) await sendMessage(chatId, `✅ <b>${esc(o.code)}</b> booked as paid — added to Cash In.`)
+      if (chatId && done) await sendWithButtons(chatId, `✅ <b>${esc(o.code)}</b> booked as paid — added to Cash In.\nTap below to tell ${esc(o.name)} on WhatsApp — the message is ready, just hit send.`,
+        [[{ text: '💬 Tell them it’s paid (WhatsApp)', url: waLink(o.phone, paidMessage(o.name)) } as any]])
     } else {
       const done = await rejectOrder(orderId, `telegram:${fromId}`)
       await answerCallbackQuery(cbId, done ? 'Marked not received ❌' : 'Already handled.')

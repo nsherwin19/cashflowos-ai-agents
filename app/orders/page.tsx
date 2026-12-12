@@ -1,7 +1,7 @@
 // The Orders tab: online orders from the public /order page, their payment
 // receipts, the live stock list, and shop settings (QR, open/closed).
 import { supabase } from '@/lib/supabase'
-import { getProducts, getSettings, signedUrl, soldOut, STATUS_LABEL, type Order } from '@/lib/shop'
+import { getProducts, getSettings, signedUrl, soldOut, STATUS_LABEL, waLink, paidMessage, type Order } from '@/lib/shop'
 import { rm } from '@/lib/records'
 import Stat from '@/app/_components/Stat'
 import { OrderActions, StockRow, ShopSettingsForm, CopyLink } from './OrdersClient'
@@ -68,7 +68,8 @@ export default async function Orders({ searchParams }: { searchParams: Promise<{
               </header>
               <div className="ord-body">
                 <div>
-                  <p className="ord-name">{o.name} · <a href={`https://wa.me/${o.phone.replace(/\D/g, '').replace(/^0/, '60')}`} target="_blank" rel="noreferrer">💬 {o.phone}</a></p>
+                  <p className="ord-name">{o.name} · <a href={waLink(o.phone)} target="_blank" rel="noreferrer">💬 {o.phone}</a></p>
+                  {o.status === 'paid' && <a className="btn sm ord-wa" href={waLink(o.phone, paidMessage(o.name))} target="_blank" rel="noreferrer">💬 Send “it’s paid” on WhatsApp</a>}
                   <ul className="ord-items">
                     {o.items.map((l, j) => <li key={j}>{l.qty}× {l.variant || l.name} <span>{rm(l.line_total)}</span></li>)}
                   </ul>

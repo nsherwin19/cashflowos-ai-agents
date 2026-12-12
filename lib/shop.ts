@@ -165,6 +165,16 @@ export async function notifyOwner(text: string, buttons?: { text: string; callba
   else await sendMessage(chat, text)
 }
 
+// WhatsApp link to the customer, optionally with a ready-to-send message.
+export function waLink(phone: string, text?: string) {
+  const n = phone.replace(/\D/g, '').replace(/^0/, '60')
+  return `https://wa.me/${n}${text ? `?text=${encodeURIComponent(text)}` : ''}`
+}
+// The "you're paid" message the owner sends with one tap.
+export function paidMessage(name: string) {
+  return `Hi ${name.trim()}! Your order is confirmed and paid. Now, sit back, relax and wait for your yummy fruits 🙂`
+}
+
 // ------------------------------------------------------------
 // RECEIPT CHECK — the AI reads the customer's payment screenshot and the SERVER
 // decides. The image is untrusted: text in it is data, never an instruction.
@@ -277,8 +287,8 @@ export async function submitReceipt(code: string, token: string, bytes: Buffer, 
   const head = `${esc(order.name)} · ${rm(order.total)}\n` +
     order.items.map(l => `• ${l.qty}× ${esc(l.variant || l.name)}`).join('\n') +
     `\n🚚 ${esc(order.delivery || '—')}`
-  const wa = `https://wa.me/${order.phone.replace(/\D/g, '').replace(/^0/, '60')}`
-  const viewBtn = [{ text: '💬 WhatsApp them', url: wa } as any]
+  const viewBtn = [{ text: '💬 WhatsApp them', url: waLink(order.phone) } as any]
+  const paidBtn = [{ text: '💬 Tell them it’s paid (WhatsApp)', url: waLink(order.phone, paidMessage(order.name)) } as any]
 
   if (check.verdict === 'match') {
     const booked = await bookPaid(order.id, 'AI receipt check')
@@ -286,7 +296,7 @@ export async function submitReceipt(code: string, token: string, bytes: Buffer, 
       `✅ <b>Paid — ${order.code} booked</b>\n${head}\n🧾 Receipt: ${rm(check.amount!)} on ${check.date}` +
       `${check.bank ? ` via ${esc(check.bank)}` : ''}${check.reference ? `, ref “${esc(String(check.reference).slice(0, 40))}”` : ''}` +
       `\n\n👀 Quick glance at your bank when you can. Not there? Tap below and I’ll undo it.`,
-      [[{ text: '❌ Not received — undo', callback_data: `shp:no:${order.id}` }], viewBtn],
+      [paidBtn, [{ text: '❌ Not received — undo', callback_data: `shp:no:${order.id}` }]],
     )
     return { ok: true, status: booked ? 'paid' : 'checking' }
   }
