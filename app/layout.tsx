@@ -10,7 +10,10 @@ export const metadata: Metadata = {
   description: 'Your Money Robot — one AI HQ for the whole business.',
   manifest: '/manifest.webmanifest',
   appleWebApp: { capable: true, title: 'Yuan', statusBarStyle: 'default' },
-  icons: { icon: '/icons/favicon-32.png', apple: '/icons/apple-touch-icon.png' },
+  icons: {
+    icon: '/icons/favicon-32.png',
+    apple: [{ url: '/icons/apple-touch-icon.png', sizes: '1024x1024', type: 'image/png' }],
+  },
 }
 
 // theme-color drives the phone status-bar tint when installed to the home screen.
