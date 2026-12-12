@@ -211,7 +211,7 @@ export function PersonCard({ p, grantable }: { p: PersonView; grantable: G[] }) 
   )
 }
 
-// The per-person "gets the 8am brief" switch + the Telegram ID it goes to.
+// The per-person "gets the 9am brief" switch + the Telegram ID it goes to.
 function BriefPrefs({ p }: { p: PersonView }) {
   const [on, setOn] = useState(p.briefOptIn)
   const [tg, setTg] = useState(p.telegramId)
@@ -223,7 +223,7 @@ function BriefPrefs({ p }: { p: PersonView }) {
       <div className="btnrow wrap" style={{ alignItems: 'center' }}>
         <label className="chk">
           <input type="checkbox" checked={on} onChange={e => setOn(e.target.checked)} />
-          <span>☀️ Gets the 8am brief (deliveries + leads)</span>
+          <span>☀️ Gets the 9am brief (deliveries + leads)</span>
         </label>
         <input
           className="login-input"

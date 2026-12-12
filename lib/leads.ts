@@ -9,7 +9,7 @@ import type { InlineKeyboard } from './telegram'
 // ============================================================
 // Follow-up LEADS logged by the owner/staff from Telegram ("lead: …" or the
 // add_lead AI tool), and the [✅ Done] [⏰ Tomorrow] [🗓 Next week] buttons that
-// appear under the confirmation AND under each lead in the 8am brief.
+// appear under the confirmation AND under each lead in the 9am brief.
 // Callback data: ld:done:<recordId> · ld:tmr:<recordId> · ld:wk:<recordId>
 // ============================================================
 

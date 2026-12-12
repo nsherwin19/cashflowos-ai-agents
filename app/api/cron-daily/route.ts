@@ -5,16 +5,15 @@ import { SCHEDULED, type ProposalDraft } from '@/agents/registry'
 import { mytToday } from '@/lib/leads'
 import {
   loadBriefData, briefRecipients, sendBrief, claimBriefDay, finishBriefDay,
-  claimSweep, logSuggestions, ownerChatId,
+  claimSweep,
 } from '@/lib/brief'
 
 // 🔒 Don't edit — this keeps your robot safe.
 // THE ONE daily cron. Two schedules call it:
-//   • Supabase pg_cron at 00:00 UTC (= 8:00am Malaysia) — the main send, and
-//   • Vercel Cron at 00:30 UTC — a BACKUP that is a no-op if today's brief went.
+//   • Supabase pg_cron at 01:00 UTC (= 9:00am Malaysia) — the main send, and
+//   • Vercel Cron at 01:30 UTC — a BACKUP that is a no-op if today's brief went.
 // It runs, at most once per Malaysia calendar day (guarded by the brief_log table):
-//   ① the 8am brief (lib/brief.ts) — deliveries, leads, who to message, approvals,
-//      plus the optional Jarvis note (only if ANTHROPIC_API_KEY is set), then
+//   ① the 9am brief (lib/brief.ts) — leads (in season), unpaid orders, next delivery batch, then
 //   ② a sweep of every 'daily' scheduled agent — each only CREATES proposals
 //      (still passes through the ASK zone; nothing executes here).
 //
@@ -41,7 +40,6 @@ export async function GET(req: Request) {
     const res = await sendBrief(data, to, { skip: already })
     const ok = res.failed.length === 0
     if (claim === 'go') await finishBriefDay(day, { delivered: res.delivered, total: to.length, ok })
-    if (res.delivered.includes(ownerChatId())) await logSuggestions(day, data.suggestions)
     brief = { status: ok ? 'sent' : 'partial', sent: res.delivered.length, failed: res.failed.length, recipients: to.length }
   }
 

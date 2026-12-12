@@ -8,10 +8,11 @@ import { sendHtml, type InlineKeyboard } from './telegram'
 import { mytToday, addDays, waLink, localDigits, OPEN_LEAD, leadButtons } from './leads'
 
 // ============================================================
-// THE 8:00am BRIEF (Malaysia time). Short, mobile-first Telegram HTML:
-//   🚚 deliveries & payment checks · 🎯 leads to follow up ·
-//   💬 who to message today (owner) · 🙋 approvals (owner) · 💰 yesterday (owner)
-// Every section is left out when empty. Team members get only 🚚 and 🎯.
+// THE 9:00am BRIEF (Malaysia time). One short Telegram message, 3 parts:
+//   ① 🎯 leads / pending-order follow-ups — only IN SEASON (shop orders open)
+//   ② 💸 unpaid orders (+ receipts to check)
+//   ③ 📦 next delivery batch: date, order count, packing list
+// Nothing to do → "All jobs clear". Team members see no RM amounts.
 // The shop order `token` is a secret — it is never selected here.
 // ============================================================
 
@@ -27,12 +28,18 @@ export type BriefLead = { id: number; who: string; title: string; phone: string 
 export type Suggestion = { key: string; name: string; phone: string; bought: string; when: string }
 export type Approval = { agent_key: string; payload: any }
 
+// One delivery batch = the paid, not-yet-delivered orders for one shop delivery slot.
+export type Batch = { slot: string; date: string | null; label: string; orders: BriefOrder[]; packing: [string, number][] }
+
 export type BriefData = {
   today: string
+  season: boolean            // shop "orders open" switch = in season → follow up on leads
   deliveries: BriefOrder[]
+  batches: Batch[]           // deliveries grouped by slot, soonest first
   checks: BriefOrder[]
   unpaid: BriefOrder[]
   leads: BriefLead[]
+  newLeads: number           // leads logged yesterday
   suggestions: Suggestion[]
   approvals: Approval[]
   yesterday: { total: number; count: number }
@@ -49,11 +56,11 @@ const baseName = (t: string) => String(t || '').split(' (')[0].trim()
 // ---------- data ----------
 export async function loadBriefData(now = Date.now()): Promise<BriefData> {
   const today = mytToday(now)
-  const empty: BriefData = { today, deliveries: [], checks: [], unpaid: [], leads: [], suggestions: [], approvals: [], yesterday: { total: 0, count: 0 }, areaOf: {} }
+  const empty: BriefData = { today, season: false, deliveries: [], batches: [], checks: [], unpaid: [], leads: [], newLeads: 0, suggestions: [], approvals: [], yesterday: { total: 0, count: 0 }, areaOf: {} }
   if (!supabaseConfigured) return empty
 
   const since60 = new Date(now - 60 * 24 * HOUR).toISOString()
-  const [rows, ordersRes, recentShopRes, apprRes, suggestedRes] = await Promise.all([
+  const [rows, ordersRes, recentShopRes, apprRes, suggestedRes, openRes] = await Promise.all([
     getRecords(),
     supabase.from('shop_orders')
       .select('id,code,created_at,name,phone,address,delivery,items,total,status,customer_id,ai_check')
@@ -65,7 +72,9 @@ export async function loadBriefData(now = Date.now()): Promise<BriefData> {
     supabase.from('agent_actions').select('agent_key, payload').eq('status', 'proposed'),
     supabase.from('brief_suggestions').select('customer_key')
       .gte('suggested_on', addDays(today, -7)).lt('suggested_on', today),
+    supabase.from('shop_settings').select('value').eq('key', 'orders_open').maybeSingle(),
   ])
+  const season = (openRes.data as any)?.value === true
   if (ordersRes.error) console.warn('[CFO] brief: shop_orders read failed:', ordersRes.error.message)
 
   const orders = ((ordersRes.data ?? []) as any[]).map(o => ({ ...o, total: Number(o.total), items: Array.isArray(o.items) ? o.items : [] })) as BriefOrder[]
@@ -74,11 +83,9 @@ export async function loadBriefData(now = Date.now()): Promise<BriefData> {
 
   // 🚚 / 🧾 / unpaid
   const deliveries = orders.filter(o => o.status === 'paid')
-  const checks = orders.filter(o => o.status === 'needs_review' || (o.status === 'checking' && now - Date.parse(o.created_at) <= 2 * HOUR))
-  const unpaid = orders.filter(o => {
-    const age = now - Date.parse(o.created_at)
-    return (o.status === 'awaiting_payment' || o.status === 'checking') && age > 2 * HOUR && age <= 7 * 24 * HOUR
-  })
+  const checks = orders.filter(o => o.status === 'needs_review' || o.status === 'checking')
+  // Unpaid = ordered, no DuitNow receipt yet (any age within the 60-day window).
+  const unpaid = orders.filter(o => o.status === 'awaiting_payment')
   const areaOf: Record<number, string> = {}
   for (const o of [...deliveries, ...checks, ...unpaid]) areaOf[o.id] = shortArea(o, customers)
 
@@ -97,21 +104,52 @@ export async function loadBriefData(now = Date.now()): Promise<BriefData> {
     })
     .sort((a, b) => (a.follow_up || '9999').localeCompare(b.follow_up || '9999'))
 
-  // 💬 who to message
-  const recentlySuggested = new Set(((suggestedRes.data ?? []) as any[]).map(x => String(x.customer_key)))
-  if (suggestedRes.error) console.warn('[CFO] brief: brief_suggestions not readable yet (run supabase/brief.sql):', suggestedRes.error.message)
-  const suggestions = pickSuggestions(rows, customers, (recentShopRes.data ?? []) as any[], today, recentlySuggested)
+  // Leads logged yesterday (Malaysia day).
+  const yd = addDays(today, -1)
+  const newLeads = rows.filter(r => r.category === 'lead' && OPEN_LEAD.has((r.status || '').toLowerCase()) && mytToday(Date.parse(r.created_at)) === yd).length
+
+  // The owner asked for a 3-part brief only — the "who to message" picks are off.
+  void suggestedRes; void recentShopRes
+  const suggestions: Suggestion[] = []
 
   // 💰 yesterday (owner only)
   const yday = addDays(today, -1)
   const ySales = rows.filter(r => r.category === 'cash_in' && isLive(r) && !CLOSED_SALE.has((r.status || '').toLowerCase()) && dateOf(r) === yday && Number(r.amount) > 0)
 
   return {
-    today, deliveries, checks, unpaid, leads, suggestions,
+    today, season, deliveries, batches: toBatches(deliveries, today), checks, unpaid, leads, newLeads, suggestions,
     approvals: (apprRes.data ?? []) as Approval[],
     yesterday: { total: ySales.reduce((s, r) => s + Number(r.amount || 0), 0), count: ySales.length },
     areaOf,
   }
+}
+
+// Group paid orders by their delivery slot. A slot like "Tuesdays 6pm – 8pm" gets
+// its next date (today counts); "Whenever" / pickup slots have no fixed date.
+const WEEKDAYS = ['sun', 'mon', 'tue', 'wed', 'thu', 'fri', 'sat']
+export function nextSlotDate(slot: string, today: string): string | null {
+  const m = String(slot || '').toLowerCase().match(/\b(sun|mon|tue|wed|thu|fri|sat)[a-z]*/)
+  if (!m) return null
+  const want = WEEKDAYS.indexOf(m[1])
+  const dow = new Date(today + 'T00:00:00Z').getUTCDay()
+  return addDays(today, (want - dow + 7) % 7)
+}
+export function toBatches(paid: BriefOrder[], today: string): Batch[] {
+  const by = new Map<string, BriefOrder[]>()
+  for (const o of paid) {
+    const k = (o.delivery || 'No slot chosen').trim()
+    by.set(k, [...(by.get(k) ?? []), o])
+  }
+  return [...by.entries()].map(([slot, orders]) => {
+    const date = nextSlotDate(slot, today)
+    const pack = new Map<string, number>()
+    for (const o of orders) for (const l of o.items) {
+      const name = String(l.variant ? `${l.name} ${l.variant}` : l.name || 'item').trim()
+      pack.set(name, (pack.get(name) ?? 0) + Number(l.qty ?? 1))
+    }
+    const label = date ? `${dayLabel(date)}${date === today ? ' (today)' : ''} · ${slot.replace(/^[A-Za-z]+days?\s*/, '')}` : slot
+    return { slot, date, label, orders, packing: [...pack.entries()].sort((a, b) => b[1] - a[1]) }
+  }).sort((a, b) => (a.date || '9999').localeCompare(b.date || '9999'))
 }
 
 // "Area" for an order: the saved customer's area, else the tail of the address.
@@ -212,69 +250,50 @@ export function renderBrief(
   const sections: string[] = []
   const keyboard: InlineKeyboard = []
 
-  // 🚚 deliveries & orders
-  const del: string[] = []
-  if (d.deliveries.length) {
-    del.push(`<b>To deliver (${d.deliveries.length})</b>\n` + list(d.deliveries, 8, o =>
-      `• <b>${esc(o.name)}</b>${d.areaOf[o.id] ? ` · ${esc(d.areaOf[o.id])}` : ''} — ${esc(items(o))}` +
-      `${o.delivery ? ` · <i>${esc(o.delivery)}</i>` : ''}${owner ? ` · ${rm(o.total)}` : ''}${wa(o.phone)}`))
-  }
-  if (d.checks.length) {
-    del.push(`<b>Payment to check (${d.checks.length})</b>\n` + list(d.checks, 5, o =>
-      `• ${esc(o.code)} <b>${esc(o.name)}</b>${owner ? ` · ${rm(o.total)}` : ''} — ` +
-      (o.status === 'needs_review' ? `needs your check${o.ai_check?.reasons?.[0] ? ` (${esc(String(o.ai_check.reasons[0]).slice(0, 60))})` : ''}` : 'receipt being checked') +
-      wa(o.phone)))
-  }
-  if (del.length) sections.push(`🚚 <b>Today's deliveries &amp; orders</b>\n${del.join('\n')}`)
-
-  // 🎯 leads
-  const ld: string[] = []
-  if (d.unpaid.length) {
-    ld.push(`<i>Ordered but didn't pay</i>\n` + list(d.unpaid, 6, o =>
-      `• <b>${esc(o.name)}</b> — ${esc(items(o))}${owner ? ` · ${rm(o.total)}` : ''} · ${ago(o.created_at, now)}${wa(o.phone)}`))
-  }
-  if (d.leads.length) {
-    const shown = d.leads.slice(0, 6)
-    ld.push(`<i>Your leads</i>\n` + list(d.leads, 6, l => {
+  // ① 🎯 Leads / messages to follow up (pending orders) — ONLY in season
+  //    (season = the shop's "orders open" switch).
+  if (d.season && d.leads.length) {
+    const head = d.newLeads ? ` · ${d.newLeads} new yesterday` : ''
+    sections.push(`🎯 <b>Leads to follow up (${d.leads.length})</b>${head}\n` + list(d.leads, 8, l => {
       const due = l.follow_up
         ? l.follow_up < d.today ? ` · ⚠️ overdue (${l.follow_up})` : l.follow_up === d.today ? ' · due today' : ` · ${l.follow_up}`
         : ''
       const note = l.title && l.title.toLowerCase() !== l.who.toLowerCase() ? ` — ${esc(l.title.slice(0, 60))}` : ''
       return `• <b>${esc(l.who)}</b>${note}${due}${wa(l.phone)}`
     }))
-    for (const l of shown.slice(0, 5)) {
-      const first = l.who.split(' ')[0].slice(0, 12)
-      keyboard.push(leadButtons(l.id, ` ${first}`))
-    }
-  }
-  if (ld.length) sections.push(`🎯 <b>Leads to follow up</b>\n${ld.join('\n')}`)
-
-  if (owner) {
-    if (d.suggestions.length) {
-      sections.push(`💬 <b>Who to message today</b>\n<i>Bought around this time last year, quiet for 60+ days</i>\n` +
-        d.suggestions.map(s => `• <b>${esc(s.name)}</b> — ${esc(s.bought)} (${s.when})${wa(s.phone)}`).join('\n'))
-    }
-    if (d.approvals.length) {
-      sections.push(`🙋 <b>Approvals waiting (${d.approvals.length})</b>\n` + list(d.approvals, 5, a => {
-        const pl = a.payload || {}
-        const bit = typeof pl.amount === 'number'
-          ? `${rm(pl.amount)}${pl.merchant ? ` · ${esc(pl.merchant)}` : ''}`
-          : pl.text ? esc(String(pl.text).slice(0, 48)) : esc(a.agent_key)
-        return `• ${esc(a.agent_key)}: ${bit}`
-      }))
-    }
-    if (d.yesterday.count) {
-      sections.push(`💰 Yesterday: <b>${rm(d.yesterday.total)}</b> from ${d.yesterday.count} sale${d.yesterday.count === 1 ? '' : 's'}`)
-    }
+    for (const l of d.leads.slice(0, 5)) keyboard.push(leadButtons(l.id, ` ${l.who.split(' ')[0].slice(0, 12)}`))
   }
 
-  const hello = `☀️ <b>Good morning${opts.name ? `, ${esc(opts.name)}` : ''}</b> · ${dayLabel(d.today)}`
-  const head = (opts.test ? '🧪 <b>TEST</b> — not the real 8am send\n' : '') + hello
-  const body = sections.length
-    ? sections.join('\n\n')
-    : `✨ All clear — no deliveries, leads${owner ? ' or approvals' : ''} waiting. Enjoy your morning!`
+  // ② 💸 Unpaid — orders made but not paid yet, plus receipts waiting for a check.
+  const pay: string[] = []
+  if (d.unpaid.length) {
+    const sum = d.unpaid.reduce((s, o) => s + o.total, 0)
+    pay.push(`<i>Not paid yet (${d.unpaid.length}${owner ? ` · ${rm(sum)}` : ''})</i>\n` + list(d.unpaid, 8, o =>
+      `• ${esc(o.code)} <b>${esc(o.name)}</b> — ${esc(items(o))}${owner ? ` · ${rm(o.total)}` : ''} · ordered ${ago(o.created_at, now)}${wa(o.phone)}`))
+  }
+  if (d.checks.length) {
+    pay.push(`<i>Receipt to check (${d.checks.length})</i>\n` + list(d.checks, 5, o =>
+      `• ${esc(o.code)} <b>${esc(o.name)}</b>${owner ? ` · ${rm(o.total)}` : ''} — ` +
+      (o.status === 'needs_review' ? `needs your check${o.ai_check?.reasons?.[0] ? ` (${esc(String(o.ai_check.reasons[0]).slice(0, 60))})` : ''}` : 'being checked')))
+  }
+  if (pay.length) sections.push(`💸 <b>Unpaid orders</b>\n${pay.join('\n')}`)
+
+  // ③ 📦 Next delivery batch(es) — order count + packing list per slot/date.
+  if (d.batches.length) {
+    const [next, ...later] = d.batches
+    const total = next.orders.reduce((s, o) => s + o.total, 0)
+    let t = `📦 <b>Next batch: ${esc(next.label)}</b>\n` +
+      `<b>${next.orders.length} order${next.orders.length === 1 ? '' : 's'}</b>${owner ? ` · ${rm(total)}` : ''}\n` +
+      `<i>Pack:</i> ${next.packing.map(([n, q]) => `${q}× ${esc(n)}`).join(', ')}\n` +
+      list(next.orders, 10, o => `• <b>${esc(o.name)}</b>${d.areaOf[o.id] ? ` · ${esc(d.areaOf[o.id])}` : ''} — ${esc(items(o))}${wa(o.phone)}`)
+    if (later.length) t += `\n<i>Later:</i> ` + later.map(b => `${esc(b.label)} — ${b.orders.length} order${b.orders.length === 1 ? '' : 's'}`).join(' · ')
+    sections.push(t)
+  }
+
+  const hello = `☀️ <b>Good morning${opts.name ? `, ${esc(opts.name)}` : ''}</b> · ${dayLabel(d.today)}${d.season ? ' · 🌱 in season' : ''}`
+  const head = (opts.test ? '🧪 <b>TEST</b> — not the real 9am send\n' : '') + hello
+  const body = sections.length ? sections.join('\n\n') : `✅ <b>All jobs clear.</b> No new orders, payments or leads waiting.`
   let text = `${head}\n\n${body}`
-  if (owner && opts.narrative) text += `\n\n🐱 <b>Jarvis</b>\n${esc(opts.narrative)}`
   if (text.length > 4000) {
     // Way too long (shouldn't happen with the list caps): drop the formatting so a
     // cut can never leave a half-open tag, which Telegram would reject.
@@ -409,7 +428,7 @@ export async function sendBrief(
   to: Recipient[],
   opts: { test?: boolean; skip?: string[] } = {},
 ): Promise<{ delivered: string[]; failed: string[] }> {
-  const narrative = to.some(r => r.audience === 'owner') ? await jarvisNarrative(d) : null
+  const narrative = null // owner asked for the 3-part brief only
   const delivered: string[] = [...(opts.skip ?? [])]
   const failed: string[] = []
   for (const r of to) {

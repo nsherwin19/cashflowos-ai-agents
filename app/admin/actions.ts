@@ -48,10 +48,10 @@ export async function createPerson(input: { display_name: string; username: stri
     if (error || !data) return { ok: false, message: 'Could not create the account.' }
 
     const link = await issueLink(data.id)
-    // Ask the owner on Telegram whether this person should get the 8am brief.
+    // Ask the owner on Telegram whether this person should get the 9am brief.
     const owner = ownerChatId()
     if (owner) {
-      await sendWithButtons(owner, `👋 You added <b>${esc(display_name)}</b>. Send the 8am brief to ${esc(display_name)} too?\n<i>(Team members get deliveries + leads only — no money.)</i>`, [[
+      await sendWithButtons(owner, `👋 You added <b>${esc(display_name)}</b>. Send the 9am brief to ${esc(display_name)} too?\n<i>(Team members get deliveries + leads only — no money.)</i>`, [[
         { text: 'Yes', callback_data: `bri:y:${data.id}` },
         { text: 'No', callback_data: `bri:n:${data.id}` },
       ]]).catch(() => null)
@@ -118,7 +118,7 @@ export async function newPasswordLink(id: number): Promise<AdminResult> {
   } catch (e) { return fail(e) }
 }
 
-// 8am brief: per-person switch + the Telegram ID it is sent to (their numeric user
+// 9am brief: per-person switch + the Telegram ID it is sent to (their numeric user
 // id = their private chat id with the bot, once they've pressed Start).
 export async function setBriefPrefs(id: number, input: { opt_in: boolean; telegram_user_id: string }): Promise<AdminResult> {
   try {
@@ -131,14 +131,14 @@ export async function setBriefPrefs(id: number, input: { opt_in: boolean; telegr
     const { error } = await supabase.from('app_users')
       .update({ brief_opt_in: input.opt_in, telegram_user_id: raw ? Number(raw) : null }).eq('id', id)
     if (error) return { ok: false, message: 'Could not save — has supabase/brief.sql been run?' }
-    await logActivity(me, 'user.brief', `${input.opt_in ? 'Turned on' : 'Turned off'} the 8am brief for ${u.display_name}`, { user_id: id })
+    await logActivity(me, 'user.brief', `${input.opt_in ? 'Turned on' : 'Turned off'} the 9am brief for ${u.display_name}`, { user_id: id })
     revalidatePath('/admin')
-    return { ok: true, message: input.opt_in ? `${u.display_name} will get the 8am brief (deliveries + leads). They must have pressed Start on the bot.` : `${u.display_name} won't get the 8am brief.` }
+    return { ok: true, message: input.opt_in ? `${u.display_name} will get the 9am brief (deliveries + leads). They must have pressed Start on the bot.` : `${u.display_name} won't get the 9am brief.` }
   } catch (e) { return fail(e) }
 }
 
 // "Send test brief now" — builds today's brief and sends it to the owner only,
-// marked 🧪 TEST. Doesn't touch brief_log (the real 8am still goes), doesn't log
+// marked 🧪 TEST. Doesn't touch brief_log (the real 9am still goes), doesn't log
 // suggestions, and doesn't run the agent sweep. No CRON_SECRET involved.
 export async function sendTestBrief(): Promise<AdminResult> {
   try {
@@ -148,7 +148,7 @@ export async function sendTestBrief(): Promise<AdminResult> {
     if (!chat) return { ok: false, message: 'OWNER_CHAT_ID is not set.' }
     const data = await loadBriefData()
     const res = await sendBrief(data, [{ chatId: chat, audience: 'owner', name: 'Yuan' }], { test: true })
-    await logActivity(me, 'brief.test', 'Sent a test 8am brief to the owner')
+    await logActivity(me, 'brief.test', 'Sent a test 9am brief to the owner')
     return res.delivered.length
       ? { ok: true, message: 'Sent 🧪 — check Telegram.' }
       : { ok: false, message: 'Telegram did not accept it — check the bot token / OWNER_CHAT_ID.' }

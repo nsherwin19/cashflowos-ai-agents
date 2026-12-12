@@ -77,7 +77,7 @@ const HELP_CARD =
   `I can also <b>DO</b> things — "log RM45 Grab", "add task chase supplier Friday", ` +
   `"add lead Angela 8000", "mark ABC invoice paid", "move Koochester to appointment".\n` +
   `🎯 <b>Follow-ups</b> — start with <code>lead:</code>, e.g. "lead: Mei Ling 012-345 6789 wants 2 Royale, next week". ` +
-  `It shows up in your 8am brief with ✅ / ⏰ / 🗓 buttons.\n` +
+  `It shows up in your 9am brief with ✅ / ⏰ / 🗓 buttons.\n` +
   `Small stuff I just do (reply <code>/undo-&lt;id&gt;</code> to reverse). Money stuff I propose ` +
   `and YOU tap ✅ Approve. I never message your customers.`
 
@@ -179,7 +179,7 @@ async function handleCallback(cb: any): Promise<Response> {
     return Response.json({ ok: true })
   }
 
-  // Follow-up lead buttons (in the "lead:" reply and the 8am brief):
+  // Follow-up lead buttons (in the "lead:" reply and the 9am brief):
   // ld:done:<recordId> · ld:tmr:<recordId> · ld:wk:<recordId>
   if (data.startsWith('ld:')) {
     const [, what, idS] = data.split(':')
@@ -196,7 +196,7 @@ async function handleCallback(cb: any): Promise<Response> {
     return Response.json({ ok: true })
   }
 
-  // "Send the 8am brief to <name> too?" (asked when the owner adds a person in Admin).
+  // "Send the 9am brief to <name> too?" (asked when the owner adds a person in Admin).
   // bri:y:<appUserId> / bri:n:<appUserId> — owner only.
   if (data.startsWith('bri:')) {
     const [, yn, idS] = data.split(':')
@@ -216,16 +216,16 @@ async function handleCallback(cb: any): Promise<Response> {
     }
     await answerCallbackQuery(cbId, yn === 'y' ? 'Added ✅' : 'OK')
     await supabase.from('activity_log').insert({
-      username: 'telegram', action: 'user.brief', summary: `${yn === 'y' ? 'Turned on' : 'Left off'} the 8am brief for ${u.display_name}`,
+      username: 'telegram', action: 'user.brief', summary: `${yn === 'y' ? 'Turned on' : 'Left off'} the 9am brief for ${u.display_name}`,
       detail: { user_id: uid, by: fromId },
     })
     if (chatId) {
       await sendMessage(chatId, yn === 'n'
-        ? `👍 ${esc(u.display_name)} won't get the 8am brief. You can change it in Admin any time.`
+        ? `👍 ${esc(u.display_name)} won't get the 9am brief. You can change it in Admin any time.`
         : u.telegram_user_id
-          ? `✅ ${esc(u.display_name)} will get the 8am brief (deliveries + leads only, no money).`
+          ? `✅ ${esc(u.display_name)} will get the 9am brief (deliveries + leads only, no money).`
           : `✅ Noted. To reach ${esc(u.display_name)}, they must press <b>Start</b> on this bot, then put their Telegram ID ` +
-            `(from @userinfobot) in Admin → ${esc(u.display_name)} → 8am brief. To tap the lead buttons they also need to be in TELEGRAM_ALLOWED_USER_IDS.`)
+            `(from @userinfobot) in Admin → ${esc(u.display_name)} → 9am brief. To tap the lead buttons they also need to be in TELEGRAM_ALLOWED_USER_IDS.`)
     }
     return Response.json({ ok: true })
   }
@@ -342,7 +342,7 @@ async function handleMessage(msg: any): Promise<Response> {
     ].filter(Boolean).join(' · ')
     await sendWithButtons(
       chatId,
-      `🎯 Lead saved: <b>${esc(d.customer)}</b>${bits ? `\n${bits}` : ''}\nFollow up: <b>${d.follow_up}</b> — it'll be in your 8am brief.\n` +
+      `🎯 Lead saved: <b>${esc(d.customer)}</b>${bits ? `\n${bits}` : ''}\nFollow up: <b>${d.follow_up}</b> — it'll be in your 9am brief.\n` +
         `Reply <code>/undo-${saved.undoId}</code> within 24h to remove it.`,
       [leadButtons(saved.recordId)],
     )
