@@ -1,0 +1,81 @@
+'use server'
+
+// Orders tab actions. Everyone with the Orders tab may use these; each one is
+// recorded in Admin → history.
+import { revalidatePath } from 'next/cache'
+import { supabase } from '@/lib/supabase'
+import { requireUser, logActivity } from '@/lib/users'
+import { bookPaid, rejectOrder, setSetting, updateProduct } from '@/lib/shop'
+
+type Res = { ok: boolean; message?: string }
+const guard = async () => { try { return await requireUser('orders') } catch { return null } }
+
+export async function markPaid(orderId: number): Promise<Res> {
+  const me = await guard(); if (!me) return { ok: false, message: 'Please log in again.' }
+  const done = await bookPaid(orderId, me.username)
+  if (!done) return { ok: false, message: 'Already handled.' }
+  await logActivity(me, 'shop.paid', `Marked order #${orderId} paid`, { order_id: orderId })
+  revalidatePath('/orders')
+  return { ok: true }
+}
+
+export async function markNotReceived(orderId: number): Promise<Res> {
+  const me = await guard(); if (!me) return { ok: false, message: 'Please log in again.' }
+  const o = await rejectOrder(orderId, me.username)
+  if (!o) return { ok: false, message: 'Already handled.' }
+  await logActivity(me, 'shop.rejected', `Order ${o.code}: payment not received`, { order_id: orderId })
+  revalidatePath('/orders')
+  return { ok: true }
+}
+
+export async function markDelivered(orderId: number): Promise<Res> {
+  const me = await guard(); if (!me) return { ok: false, message: 'Please log in again.' }
+  const { data } = await supabase.from('shop_orders').update({ status: 'delivered' }).eq('id', orderId).eq('status', 'paid').select('code').maybeSingle()
+  if (!data) return { ok: false, message: 'Only paid orders can be marked delivered.' }
+  await logActivity(me, 'shop.delivered', `Order ${data.code} delivered`, { order_id: orderId })
+  revalidatePath('/orders')
+  return { ok: true }
+}
+
+export async function cancelOrder(orderId: number): Promise<Res> {
+  const me = await guard(); if (!me) return { ok: false, message: 'Please log in again.' }
+  const { data: o } = await supabase.from('shop_orders').select('code,status,cash_in_id').eq('id', orderId).maybeSingle()
+  if (!o || ['cancelled', 'rejected', 'delivered'].includes(o.status)) return { ok: false, message: 'Already closed.' }
+  if (o.cash_in_id) await supabase.from('records').update({ status: 'archived' }).eq('id', o.cash_in_id)
+  await supabase.rpc('shop_release_order', { p_id: orderId, p_status: 'cancelled' })
+  await logActivity(me, 'shop.cancelled', `Order ${o.code} cancelled (stock returned)`, { order_id: orderId })
+  revalidatePath('/orders')
+  return { ok: true }
+}
+
+export async function saveProduct(id: string, patch: { in_stock?: boolean; stock?: number | null; price?: number; active?: boolean }): Promise<Res> {
+  const me = await guard(); if (!me) return { ok: false, message: 'Please log in again.' }
+  try {
+    const p = await updateProduct(id, patch)
+    await logActivity(me, 'shop.update', `${p.name}: ${Object.entries(patch).map(([k, v]) => `${k}=${v}`).join(', ')}`, { product: id, patch })
+  } catch { return { ok: false, message: 'Could not save — try again.' } }
+  revalidatePath('/orders')
+  return { ok: true }
+}
+
+export async function saveShopSettings(fd: FormData): Promise<Res> {
+  const me = await guard(); if (!me) return { ok: false, message: 'Please log in again.' }
+  const str = (k: string) => String(fd.get(k) ?? '').trim()
+  await setSetting('orders_open', fd.get('orders_open') === 'on')
+  await setSetting('payee_name', str('payee_name').slice(0, 80))
+  await setSetting('announcement', str('announcement').slice(0, 300))
+  await setSetting('delivery_slots', str('delivery_slots').split('\n').map(s => s.trim()).filter(Boolean).slice(0, 12))
+
+  const qr = fd.get('qr')
+  if (qr instanceof File && qr.size > 0) {
+    if (!qr.type.startsWith('image/')) return { ok: false, message: 'The QR must be an image.' }
+    if (qr.size > 4 * 1024 * 1024) return { ok: false, message: 'QR image too big (max 4MB).' }
+    const path = `qr/duitnow-${Date.now()}.${qr.type === 'image/png' ? 'png' : 'jpg'}`
+    const up = await supabase.storage.from('shop').upload(path, Buffer.from(await qr.arrayBuffer()), { contentType: qr.type })
+    if (up.error) return { ok: false, message: 'QR upload failed — try again.' }
+    await setSetting('qr_path', path)
+  }
+  await logActivity(me, 'shop.settings', 'Updated shop settings', {})
+  revalidatePath('/orders')
+  return { ok: true, message: 'Saved ✓' }
+}

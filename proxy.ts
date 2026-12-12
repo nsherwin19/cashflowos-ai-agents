@@ -15,6 +15,12 @@ export async function proxy(req: NextRequest) {
   const path = req.nextUrl.pathname
   const isApi = path.startsWith('/api/')
 
+  // The public shop: the order page and its own small API. Matched EXACTLY so the
+  // staff-only /orders tab still needs a login.
+  if (path === '/order' || path.startsWith('/order/') || path.startsWith('/api/shop/')) {
+    return NextResponse.next()
+  }
+
   const toLogin = () => {
     if (isApi) return NextResponse.json({ ok: false, reason: 'login_required' }, { status: 401 })
     const url = req.nextUrl.clone()
@@ -54,6 +60,7 @@ export async function proxy(req: NextRequest) {
 //   • /setup, /api/setup                — the one-time set-password link
 //   • /api/telegram                     — Telegram's webhook (own secret-header guard)
 //   • /api/cron-daily                   — the daily cron (own Bearer guard)
+//   • /order, /order/*, /api/shop/*     — the public shop (let through at the top of proxy())
 //   • /manifest.webmanifest, /manifest.json, /icons/*, /favicon.ico,
 //     /apple-touch-icon*, /fruit/*, /_next/* — what the home-screen install + pages need
 // A single missed exclusion here = a locked webhook, so keep this list tested.

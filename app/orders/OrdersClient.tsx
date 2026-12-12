@@ -1,0 +1,128 @@
+'use client'
+import { useState, useTransition } from 'react'
+import { useRouter } from 'next/navigation'
+import { cancelOrder, markDelivered, markNotReceived, markPaid, saveProduct, saveShopSettings } from './actions'
+
+export function OrderActions({ id, status }: { id: number; status: string }) {
+  const [pending, start] = useTransition()
+  const [msg, setMsg] = useState('')
+  const router = useRouter()
+  const run = (fn: (id: number) => Promise<{ ok: boolean; message?: string }>, confirmText?: string) => () => {
+    if (confirmText && !window.confirm(confirmText)) return
+    start(async () => {
+      const r = await fn(id)
+      setMsg(r.ok ? '' : r.message || 'Something went wrong.')
+      router.refresh()
+    })
+  }
+  const closed = ['rejected', 'cancelled', 'delivered'].includes(status)
+  if (closed) return null
+  return (
+    <footer className="ord-actions">
+      {status !== 'paid' && <button className="btn sm" disabled={pending} onClick={run(markPaid)}>✅ Payment received</button>}
+      {status !== 'awaiting_payment' && status !== 'paid' && <button className="btn sm ghost" disabled={pending} onClick={run(markNotReceived, 'Mark as NOT received? The stock goes back on the shop.')}>❌ Not received</button>}
+      {status === 'paid' && <button className="btn sm" disabled={pending} onClick={run(markDelivered)}>🚚 Delivered</button>}
+      {status === 'paid' && <button className="btn sm ghost" disabled={pending} onClick={run(markNotReceived, 'Payment turned out NOT received? This takes it out of Cash In and puts the stock back.')}>❌ Not received</button>}
+      <button className="btn sm ghost" disabled={pending} onClick={run(cancelOrder, 'Cancel this order? The stock goes back on the shop.')}>Cancel order</button>
+      {msg && <span className="ord-msg">{msg}</span>}
+    </footer>
+  )
+}
+
+type StockP = { id: string; name: string; emoji: string; image: string | null; unit: string; price: number; hasVariants: boolean; in_stock: boolean; stock: number | null; active: boolean; soldOut: boolean }
+
+export function StockRow({ p }: { p: StockP }) {
+  const [pending, start] = useTransition()
+  const [stock, setStock] = useState(p.stock === null ? '' : String(p.stock))
+  const [price, setPrice] = useState(String(p.price))
+  const [msg, setMsg] = useState('')
+  const router = useRouter()
+  const save = (patch: Parameters<typeof saveProduct>[1]) => start(async () => {
+    const r = await saveProduct(p.id, patch)
+    setMsg(r.ok ? 'Saved ✓' : r.message || 'Error')
+    router.refresh()
+    setTimeout(() => setMsg(''), 2000)
+  })
+  const dirty = stock !== (p.stock === null ? '' : String(p.stock)) || (!p.hasVariants && Number(price) !== p.price)
+  return (
+    <div className={`stock-row${!p.active ? ' hidden' : p.soldOut ? ' sold' : ''}`}>
+      <div className="stock-name">
+        {p.image ? <img src={p.image} alt="" /> : <span>{p.emoji}</span>}
+        <div><b>{p.name}</b><small>{!p.active ? 'Hidden from the page' : p.soldOut ? 'Sold out' : 'On sale'}</small></div>
+      </div>
+      <label className="stock-toggle">
+        <input type="checkbox" checked={p.in_stock && !(p.stock !== null && p.stock <= 0)} disabled={pending || !p.active}
+          onChange={e => save(e.target.checked && p.stock !== null && p.stock <= 0 ? { in_stock: true, stock: null } : { in_stock: e.target.checked })} />
+        <span>{p.soldOut ? 'Sold out' : 'In stock'}</span>
+      </label>
+      <label className="stock-num"><span>Left</span>
+        <input inputMode="numeric" value={stock} placeholder="no limit" onChange={e => setStock(e.target.value.replace(/\D/g, ''))} /></label>
+      {p.hasVariants ? <span className="stock-num muted">bundle prices</span> : (
+        <label className="stock-num"><span>RM / {p.unit}</span>
+          <input inputMode="decimal" value={price} onChange={e => setPrice(e.target.value.replace(/[^\d.]/g, ''))} /></label>
+      )}
+      <div className="stock-btns">
+        {dirty && <button className="btn sm" disabled={pending} onClick={() => save({ stock: stock === '' ? null : Number(stock), ...(p.hasVariants ? {} : { price: Number(price) }) })}>Save</button>}
+        <button className="btn sm ghost" disabled={pending} onClick={() => save({ active: !p.active })}>{p.active ? 'Hide' : 'Show'}</button>
+        {msg && <span className="ord-msg">{msg}</span>}
+      </div>
+    </div>
+  )
+}
+
+// Shrink the QR a little before upload (keeps it sharp but well under the limit).
+async function shrinkQr(file: File): Promise<File> {
+  if (!file.type.startsWith('image/') || file.size < 900_000) return file
+  const url = URL.createObjectURL(file)
+  try {
+    const img = await new Promise<HTMLImageElement>((ok, bad) => { const i = new Image(); i.onload = () => ok(i); i.onerror = bad; i.src = url })
+    const scale = Math.min(1, 1100 / Math.max(img.width, img.height))
+    const c = document.createElement('canvas')
+    c.width = Math.round(img.width * scale); c.height = Math.round(img.height * scale)
+    c.getContext('2d')!.drawImage(img, 0, 0, c.width, c.height)
+    const blob = await new Promise<Blob | null>(ok => c.toBlob(ok, 'image/png'))
+    return blob ? new File([blob], 'qr.png', { type: 'image/png' }) : file
+  } catch { return file } finally { URL.revokeObjectURL(url) }
+}
+
+export function ShopSettingsForm({ s }: { s: { orders_open: boolean; payee_name: string; announcement: string; delivery_slots: string[]; hasQr: boolean } }) {
+  const [pending, start] = useTransition()
+  const [msg, setMsg] = useState('')
+  const [qrPreview, setQrPreview] = useState<string | null>(null)
+  const router = useRouter()
+  return (
+    <form className="panel shop-settings" action={fd => start(async () => {
+      const f = fd.get('qr')
+      if (f instanceof File && f.size > 0) fd.set('qr', await shrinkQr(f))
+      const r = await saveShopSettings(fd)
+      setMsg(r.ok ? r.message || 'Saved ✓' : r.message || 'Error')
+      router.refresh()
+    })}>
+      <label className="ss-row check"><input type="checkbox" name="orders_open" defaultChecked={s.orders_open} /> <span><b>Shop is open</b> — untick when fully booked (customers see “fully booked”).</span></label>
+      <div className="ss-qr">
+        <div className="ss-qr-img">{qrPreview ? <img src={qrPreview} alt="New QR" /> : s.hasQr ? <img src="/api/shop/qr" alt="Your DuitNow QR" /> : <span>No QR yet</span>}</div>
+        <label className="ss-row"><span><b>DuitNow QR</b> — customers scan this to pay. Upload a screenshot of your bank’s “receive money” QR.</span>
+          <input type="file" name="qr" accept="image/*" onChange={e => { const f = e.target.files?.[0]; setQrPreview(f ? URL.createObjectURL(f) : null) }} /></label>
+      </div>
+      <label className="ss-row"><span><b>Account name on receipts</b> — the name customers see when they pay you (e.g. “YUAN FAMILY ENTERPRISE”). The AI checks receipts against it.</span>
+        <input name="payee_name" defaultValue={s.payee_name} placeholder="As shown on the payment receipt" /></label>
+      <label className="ss-row"><span><b>Message at the top of the shop</b></span>
+        <textarea name="announcement" rows={2} defaultValue={s.announcement} /></label>
+      <label className="ss-row"><span><b>Delivery choices</b> — one per line</span>
+        <textarea name="delivery_slots" rows={5} defaultValue={s.delivery_slots.join('\n')} /></label>
+      <div className="ss-save"><button className="btn" disabled={pending}>{pending ? 'Saving…' : 'Save settings'}</button>{msg && <span className="ord-msg">{msg}</span>}</div>
+    </form>
+  )
+}
+
+export function CopyLink() {
+  const [done, setDone] = useState(false)
+  return (
+    <div className="ord-link">
+      <a className="btn ghost" href="/order" target="_blank" rel="noreferrer">Open shop ↗</a>
+      <button className="btn" onClick={async () => { await navigator.clipboard.writeText(`${window.location.origin}/order`); setDone(true); setTimeout(() => setDone(false), 2000) }}>
+        {done ? 'Copied ✓' : '🔗 Copy shop link'}
+      </button>
+    </div>
+  )
+}
