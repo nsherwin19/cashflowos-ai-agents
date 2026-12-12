@@ -71,7 +71,7 @@ export default async function Dashboard() {
   const signs = ([
     can('cash-in') ? { key: 'cash-in', title: 'Cash In', value: money ? rm(cashIn) : undefined, href: '/cash-in', ico: '💰' } : null,
     can('cash-out') ? { key: 'cash-out', title: 'Cash Out', value: money ? rm(cashOut) : undefined, href: '/cash-out', ico: '🚜' } : null,
-    can('customers') ? { key: 'customers', title: 'Customers', value: String(customers.length), href: '/customers', ico: '🏡' } : null,
+    can('customers') ? { key: 'customers', title: 'Customers', href: '/customers', ico: '🏡' } : null,
     can('tasks') ? { key: 'tasks', title: 'Tasks', value: `${openTasks} open`, href: '/tasks', ico: '🌀' } : null,
     approvals ? { key: 'approvals', title: 'Needs your YES', value: String(waiting), href: '/approvals', ico: '📮', alert: waiting > 0 } : null,
   ] as (WorldSign | null)[]).filter((x): x is WorldSign => !!x)
@@ -82,7 +82,7 @@ export default async function Dashboard() {
         signs={signs}
         name={nickname}
         hello={`${hello}${first ? `, ${first}` : ''}!`}
-        sub={money ? 'Welcome to your orchard — tap a building to open it.' : 'Here’s how the orchard business is moving.'}
+        sub={money ? 'Welcome to your orchard — tap an icon to peek at your numbers.' : 'Here’s how the orchard business is moving.'}
       />
 
       <div className="grid">

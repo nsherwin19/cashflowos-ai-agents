@@ -3,10 +3,10 @@
 // Each building is a section (barn = Cash In, house = Customers, windmill =
 // Tasks, mailbox = Approvals, tractor = Cash Out). Signs show live numbers and
 // open the tab. The fruit gang hops around; Durian Win says hello.
-import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
+import { useEffect, useMemo, useRef, useState } from 'react'
 import { useRouter } from 'next/navigation'
 import { Canvas, useFrame, useThree, type ThreeEvent } from '@react-three/fiber'
-import { OrbitControls, Sparkles, ContactShadows, Environment, Lightformer } from '@react-three/drei'
+import { Sparkles, Environment, Lightformer } from '@react-three/drei'
 import * as THREE from 'three'
 
 export type WorldSign = { key: string; title: string; value?: string; href: string; ico: string; alert?: boolean }
@@ -23,7 +23,9 @@ function Clay({ color }: { color: string }) {
 
 const go = (router: ReturnType<typeof useRouter>, href?: string) => (e: ThreeEvent<MouseEvent>) => {
   e.stopPropagation()
-  if (href) router.push(href)
+  void router
+  // tapping a building pops open its sign's summary (the sign has the Open button)
+  if (href) window.dispatchEvent(new CustomEvent('yuan-sign', { detail: href }))
 }
 const hoverCursor = {
   onPointerOver: (e: ThreeEvent<PointerEvent>) => { e.stopPropagation(); document.body.style.cursor = 'pointer' },
@@ -52,65 +54,11 @@ function Sign({ s, pos }: { s?: WorldSign; pos: Vec3 }) {
   return <group ref={g} position={pos} />
 }
 
-// ── the island ────────────────────────────────────────────────────────────
-function Island() {
-  const path = useMemo(() => {
-    const pts: Vec3[] = []
-    for (let i = 0; i <= 16; i++) {
-      const t = i / 16
-      pts.push([Math.sin(t * Math.PI * 1.2) * 0.9 - 0.2, 0.02, 5.6 - t * 6.4])
-    }
-    return pts
-  }, [])
-  return (
-    <group>
-      {/* grass top with a soft rounded rim */}
-      <mesh position={[0, -0.25, 0]} receiveShadow>
-        <cylinderGeometry args={[6, 6, 0.5, 72]} />
-        <Jelly color="#BFEAC6" rough={0.55} />
-      </mesh>
-      <mesh position={[0, -0.25, 0]} rotation={[Math.PI / 2, 0, 0]}>
-        <torusGeometry args={[6, 0.26, 18, 96]} />
-        <Jelly color="#B2E3BA" rough={0.5} />
-      </mesh>
-      {/* chocolate-cake soil */}
-      <mesh position={[0, -1.15, 0]}>
-        <cylinderGeometry args={[6.05, 5.7, 1.3, 72]} />
-        <Clay color="#D9AE86" />
-      </mesh>
-      <mesh position={[0, -1.85, 0]}>
-        <cylinderGeometry args={[5.7, 5.4, 0.2, 72]} />
-        <Clay color="#C79A73" />
-      </mesh>
-      {/* sandy path */}
-      {path.map((p, i) => (
-        <mesh key={i} position={p} receiveShadow>
-          <cylinderGeometry args={[0.62, 0.62, 0.04, 28]} />
-          <Clay color="#F4D7A8" />
-        </mesh>
-      ))}
-      {/* hills at the back */}
-      <mesh position={[-2.8, -0.2, -4.4]} scale={[2.2, 1.9, 1.3]}>
-        <sphereGeometry args={[1, 32, 24]} />
-        <Jelly color="#A9DDB1" />
-      </mesh>
-      <mesh position={[0.6, -0.3, -4.9]} scale={[2.6, 2.4, 1.2]}>
-        <sphereGeometry args={[1, 32, 24]} />
-        <Jelly color="#C3EDBE" />
-      </mesh>
-      <mesh position={[3.4, -0.2, -4.1]} scale={[1.9, 1.6, 1.3]}>
-        <sphereGeometry args={[1, 32, 24]} />
-        <Jelly color="#B4E4C2" />
-      </mesh>
-    </group>
-  )
-}
-
 // ── buildings ─────────────────────────────────────────────────────────────
-function Barn({ pos, href }: { pos: Vec3; href?: string }) {
+function Barn({ pos, href, rot = 0.35 }: { pos: Vec3; href?: string; rot?: number }) {
   const router = useRouter()
   return (
-    <group position={pos} rotation={[0, 0.35, 0]} onClick={go(router, href)} {...hoverCursor}>
+    <group position={pos} rotation={[0, rot, 0]} onClick={go(router, href)} {...hoverCursor}>
       <mesh position={[0, 0.8, 0]} castShadow>
         <boxGeometry args={[2, 1.6, 1.6]} />
         <Jelly color="#F7B9CB" />
@@ -174,10 +122,10 @@ function Smoke() {
   )
 }
 
-function House({ pos, href }: { pos: Vec3; href?: string }) {
+function House({ pos, href, rot = -0.45 }: { pos: Vec3; href?: string; rot?: number }) {
   const router = useRouter()
   return (
-    <group position={pos} rotation={[0, -0.45, 0]} onClick={go(router, href)} {...hoverCursor}>
+    <group position={pos} rotation={[0, rot, 0]} onClick={go(router, href)} {...hoverCursor}>
       <mesh position={[0, 0.65, 0]} castShadow>
         <boxGeometry args={[1.6, 1.3, 1.4]} />
         <Jelly color="#BCD7F7" />
@@ -205,12 +153,12 @@ function House({ pos, href }: { pos: Vec3; href?: string }) {
   )
 }
 
-function Windmill({ pos, href }: { pos: Vec3; href?: string }) {
+function Windmill({ pos, href, rot = 0.1 }: { pos: Vec3; href?: string; rot?: number }) {
   const router = useRouter()
   const blades = useRef<THREE.Group>(null)
   useFrame((_, d) => { if (blades.current) blades.current.rotation.z -= d * 0.9 })
   return (
-    <group position={pos} rotation={[0, 0.1, 0]} onClick={go(router, href)} {...hoverCursor}>
+    <group position={pos} rotation={[0, rot, 0]} onClick={go(router, href)} {...hoverCursor}>
       <mesh position={[0, 1.05, 0]} castShadow>
         <cylinderGeometry args={[0.5, 0.78, 2.1, 28]} />
         <Jelly color="#FCE6C4" />
@@ -238,12 +186,12 @@ function Windmill({ pos, href }: { pos: Vec3; href?: string }) {
   )
 }
 
-function Mailbox({ pos, href, flag }: { pos: Vec3; href?: string; flag: boolean }) {
+function Mailbox({ pos, href, flag, rot = -0.6 }: { pos: Vec3; href?: string; flag: boolean; rot?: number }) {
   const router = useRouter()
   const f = useRef<THREE.Mesh>(null)
   useFrame(({ clock }) => { if (f.current) f.current.rotation.z = flag ? Math.sin(clock.elapsedTime * 4) * 0.15 : -Math.PI / 2 })
   return (
-    <group position={pos} rotation={[0, -0.6, 0]} onClick={go(router, href)} {...hoverCursor}>
+    <group position={pos} rotation={[0, rot, 0]} onClick={go(router, href)} {...hoverCursor}>
       <mesh position={[0, 0.4, 0]} castShadow><cylinderGeometry args={[0.06, 0.06, 0.8, 10]} /><Clay color="#B98A64" /></mesh>
       <mesh position={[0, 0.9, 0]} rotation={[Math.PI / 2, 0, 0]} castShadow>
         <capsuleGeometry args={[0.22, 0.4, 8, 16]} />
@@ -257,12 +205,12 @@ function Mailbox({ pos, href, flag }: { pos: Vec3; href?: string; flag: boolean 
   )
 }
 
-function Tractor({ pos, href }: { pos: Vec3; href?: string }) {
+function Tractor({ pos, href, rot = 2.2 }: { pos: Vec3; href?: string; rot?: number }) {
   const router = useRouter()
   const g = useRef<THREE.Group>(null)
   useFrame(({ clock }) => { if (g.current) g.current.position.y = Math.abs(Math.sin(clock.elapsedTime * 3)) * 0.03 })
   return (
-    <group position={pos} rotation={[0, 2.2, 0]} onClick={go(router, href)} {...hoverCursor}>
+    <group position={pos} rotation={[0, rot, 0]} onClick={go(router, href)} {...hoverCursor}>
       <group ref={g}>
         <mesh position={[0, 0.45, 0]} castShadow><boxGeometry args={[0.9, 0.42, 0.6]} /><Jelly color="#A8E6CF" /></mesh>
         <mesh position={[-0.18, 0.82, 0]} castShadow><boxGeometry args={[0.42, 0.38, 0.52]} /><Jelly color="#C5F2E0" /></mesh>
@@ -366,30 +314,6 @@ function Fence({ from, to }: { from: [number, number]; to: [number, number] }) {
   )
 }
 
-function Flowers() {
-  const spots = useMemo(() => {
-    const out: { p: Vec3; c: string }[] = []
-    const cols = ['#F9B8D1', '#CDB9F4', '#FFE07A', '#FFFFFF', '#FFC9A8', '#A7DDF5']
-    for (let i = 0; i < 46; i++) {
-      const a = i * 2.39996, r = 2.2 + ((i * 37) % 33) / 10
-      const x = Math.cos(a) * r, z = Math.sin(a) * r
-      if (Math.abs(x + 0.2) < 1.1 && z > -1) continue // keep off the path
-      out.push({ p: [x, 0.08, z], c: cols[i % cols.length] })
-    }
-    return out
-  }, [])
-  return (
-    <group>
-      {spots.map((f, i) => (
-        <group key={i} position={f.p}>
-          <mesh><sphereGeometry args={[0.08, 10, 8]} /><Jelly color={f.c} /></mesh>
-          <mesh position={[0, 0.04, 0]}><sphereGeometry args={[0.035, 8, 6]} /><Jelly color="#FFD34D" /></mesh>
-        </group>
-      ))}
-    </group>
-  )
-}
-
 function Pond({ pos }: { pos: Vec3 }) {
   return (
     <group position={pos}>
@@ -401,22 +325,6 @@ function Pond({ pos }: { pos: Vec3 }) {
         <mesh key={i} position={[x, 0.07, z]}><cylinderGeometry args={[0.16, 0.16, 0.02, 18, 1, false, 0, Math.PI * 1.75]} /><Jelly color="#8ED17E" /></mesh>
       ))}
       <mesh position={[0.35, 0.11, -0.25]}><sphereGeometry args={[0.06, 12, 10]} /><Jelly color="#F9B8D1" /></mesh>
-    </group>
-  )
-}
-
-function Cloud({ pos, s = 1, speed = 0.3 }: { pos: Vec3; s?: number; speed?: number }) {
-  const g = useRef<THREE.Group>(null)
-  useFrame(({ clock }) => {
-    if (!g.current) return
-    g.current.position.y = pos[1] + Math.sin(clock.elapsedTime * speed + pos[0]) * 0.18
-    g.current.position.x = pos[0] + Math.sin(clock.elapsedTime * speed * 0.5) * 0.4
-  })
-  return (
-    <group ref={g} position={pos} scale={s}>
-      {[[0, 0, 0, 0.75], [0.75, -0.12, 0.1, 0.55], [-0.75, -0.15, 0, 0.55], [0.3, 0.35, -0.1, 0.55], [-0.35, 0.28, 0.1, 0.5]].map(([x, y, z, r], i) => (
-        <mesh key={i} position={[x, y, z]}><sphereGeometry args={[r, 28, 20]} /><Jelly color="#FFFFFF" rough={0.55} /></mesh>
-      ))}
     </group>
   )
 }
@@ -435,7 +343,7 @@ function fib(n: number) {
   return pts
 }
 
-function Buddy({ kind, pos, lines, always }: { kind: BuddyKind; pos: Vec3; lines: string[]; always?: string }) {
+function Buddy({ kind, pos, lines, always, wander = 0 }: { kind: BuddyKind; pos: Vec3; lines: string[]; always?: string; wander?: number }) {
   const g = useRef<THREE.Group>(null)
   const body = useRef<THREE.Group>(null)
   const [hover, setHover] = useState(false)
@@ -463,6 +371,10 @@ function Buddy({ kind, pos, lines, always }: { kind: BuddyKind; pos: Vec3; lines
   useFrame(({ clock }, d) => {
     if (!g.current || !body.current) return
     const t = clock.elapsedTime
+    if (wander && !hover) {
+      g.current.position.x = pos[0] + Math.sin(t * 0.22 + seed) * wander
+      g.current.position.z = pos[2] + Math.sin(t * 0.16 + seed * 2) * wander * 0.6
+    }
     // always face the camera
     const wp = new THREE.Vector3(); g.current.getWorldPosition(wp)
     g.current.rotation.y = Math.atan2(camera.position.x - wp.x, camera.position.z - wp.z) - (g.current.parent?.rotation.y ?? 0)
@@ -544,106 +456,254 @@ function Buddy({ kind, pos, lines, always }: { kind: BuddyKind; pos: Vec3; lines
   )
 }
 
-// ── camera that steps back on narrow (phone) screens so the island fits ──
-function useFit() {
-  const { size } = useThree()
-  const aspect = size.width / Math.max(1, size.height)
-  const k = Math.min(1.9, Math.max(1, 1.02 / aspect))
-  return { k, targetY: k > 1.3 ? 1.5 : 0.8 }
-}
-function CameraFit() {
-  const { camera } = useThree()
-  const { k, targetY } = useFit()
-  useEffect(() => {
-    camera.position.set(12 * k, 10.2 * k + (targetY - 0.8), 13.6 * k)
-    camera.updateProjectionMatrix()
-  }, [camera, k, targetY])
-  return null
-}
-function Controls({ touch }: { touch: boolean }) {
-  const { targetY } = useFit()
+// ── THE FARM (cozy farm-sim style: wide, flatter, seen from above) ────────
+const FARM_W = 13, FARM_D = 7 // half width / half depth of the fenced farm
+
+function Ground() {
+  const tufts = useMemo(() => {
+    const out: Vec3[] = []
+    for (let i = 0; i < 90; i++) {
+      const x = ((i * 7.31) % 34) - 17, z = ((i * 4.77) % 22) - 11
+      if (Math.abs(x) < 1.2 && z > -3) continue
+      out.push([x, 0, z])
+    }
+    return out
+  }, [])
   return (
-    <OrbitControls
-      target={[0, targetY, 0]}
-      enablePan={false}
-      enableZoom={false}
-      enableRotate={!touch}
-      enableDamping
-      minPolarAngle={0.75}
-      maxPolarAngle={1.2}
-    />
+    <group>
+      <mesh rotation={[-Math.PI / 2, 0, 0]} position={[0, -0.01, 0]} receiveShadow>
+        <planeGeometry args={[120, 90]} />
+        <meshStandardMaterial color="#A9DC86" roughness={1} />
+      </mesh>
+      {/* the farm yard — a slightly lighter, tidier lawn */}
+      <mesh rotation={[-Math.PI / 2, 0, 0]} position={[0, 0, 0]} receiveShadow>
+        <planeGeometry args={[FARM_W * 2, FARM_D * 2]} />
+        <meshStandardMaterial color="#B9E596" roughness={1} />
+      </mesh>
+      {tufts.map((p, i) => (
+        <mesh key={i} position={p} castShadow>
+          <coneGeometry args={[0.09, 0.28, 5]} />
+          <meshStandardMaterial color={i % 3 ? '#86C766' : '#9AD47A'} roughness={1} />
+        </mesh>
+      ))}
+    </group>
   )
 }
 
-// ── gentle sway of the whole island ───────────────────────────────────────
-function Sway({ children }: { children: ReactNode }) {
+// dirt path from the front gate up to the house, then across to the barn
+function DirtPath() {
+  const tiles: { p: Vec3; w: number; d: number }[] = [
+    { p: [0, 0.012, 3.4], w: 2.0, d: 8.2 },
+    { p: [0, 0.012, -1.6], w: 2.0, d: 2.2 },
+    { p: [4.4, 0.013, -2.4], w: 8.8, d: 1.8 },
+    { p: [-2.6, 0.013, -1.2], w: 5.2, d: 1.6 },
+  ]
+  return (
+    <group>
+      {tiles.map((t, i) => (
+        <mesh key={i} position={t.p} rotation={[-Math.PI / 2, 0, 0]} receiveShadow>
+          <planeGeometry args={[t.w, t.d]} />
+          <meshStandardMaterial color="#EBCB98" roughness={1} />
+        </mesh>
+      ))}
+      {[[-0.5, 2.6], [0.6, 5.2], [-0.4, 6.8], [0.3, -1.4], [-2.6, -2.2], [3.8, -2.6]].map(([x, z], i) => (
+        <mesh key={i} position={[x, 0.05, z]} scale={[1, 0.45, 0.8]}>
+          <sphereGeometry args={[0.12, 10, 8]} />
+          <Clay color="#D9B482" />
+        </mesh>
+      ))}
+    </group>
+  )
+}
+
+// tilled crop field with rows of plants
+function CropField({ pos, cols = 6, rows = 4, crop }: { pos: Vec3; cols?: number; rows?: number; crop: 'passion' | 'melon' | 'sprout' }) {
+  const w = cols * 0.95, d = rows * 1.05
+  const fruit = crop === 'passion' ? '#FFC93C' : crop === 'melon' ? '#F6A26B' : null
+  return (
+    <group position={pos}>
+      <mesh position={[0, 0.04, 0]} receiveShadow>
+        <boxGeometry args={[w + 0.5, 0.08, d + 0.4]} />
+        <Clay color="#B98763" />
+      </mesh>
+      {Array.from({ length: rows }, (_, r) => (
+        <mesh key={r} position={[0, 0.12, -d / 2 + 0.52 + r * 1.05]} receiveShadow>
+          <boxGeometry args={[w + 0.2, 0.1, 0.55]} />
+          <Clay color="#A8754F" />
+        </mesh>
+      ))}
+      {Array.from({ length: rows * cols }, (_, i) => {
+        const r = Math.floor(i / cols), c = i % cols
+        const x = -w / 2 + 0.48 + c * 0.95, z = -d / 2 + 0.52 + r * 1.05
+        return (
+          <group key={i} position={[x, 0.18, z]}>
+            <mesh castShadow scale={[1, 0.8, 1]}><sphereGeometry args={[0.26, 14, 10]} /><Jelly color={(i % 2) ? '#7FC66A' : '#8FD27A'} rough={0.6} /></mesh>
+            {fruit ? <mesh position={[0.12, 0.12, 0.14]} castShadow><sphereGeometry args={[0.11, 12, 10]} /><Jelly color={fruit} /></mesh> : null}
+            {crop === 'sprout' ? <mesh position={[0, 0.24, 0]}><coneGeometry args={[0.06, 0.2, 6]} /><Jelly color="#5FB04C" /></mesh> : null}
+          </group>
+        )
+      })}
+    </group>
+  )
+}
+
+// wooden shipping bin by the house — where the harvest goes
+function ShippingBin({ pos }: { pos: Vec3 }) {
+  return (
+    <group position={pos}>
+      <mesh position={[0, 0.35, 0]} castShadow><boxGeometry args={[1.1, 0.7, 0.8]} /><Clay color="#C8935E" /></mesh>
+      <mesh position={[0, 0.74, -0.05]} rotation={[-0.35, 0, 0]} castShadow><boxGeometry args={[1.16, 0.08, 0.86]} /><Clay color="#A8754F" /></mesh>
+      {[-0.35, 0, 0.35].map(x => <mesh key={x} position={[x, 0.35, 0.41]}><boxGeometry args={[0.06, 0.66, 0.02]} /><Clay color="#A8754F" /></mesh>)}
+      <mesh position={[0.2, 0.84, 0.1]}><sphereGeometry args={[0.13, 12, 10]} /><Jelly color="#FFC93C" /></mesh>
+      <mesh position={[-0.15, 0.82, 0.15]}><sphereGeometry args={[0.12, 12, 10]} /><Jelly color="#7A2F6A" /></mesh>
+    </group>
+  )
+}
+
+function Coop({ pos }: { pos: Vec3 }) {
+  return (
+    <group position={pos}>
+      <mesh position={[0, 0.5, 0]} castShadow><boxGeometry args={[1.5, 1, 1.2]} /><Jelly color="#FFE3B8" rough={0.6} /></mesh>
+      <mesh position={[0, 1.25, 0]} rotation={[0, Math.PI / 4, 0]} castShadow><coneGeometry args={[1.25, 0.6, 4]} /><Jelly color="#F29E8E" rough={0.5} /></mesh>
+      <mesh position={[0, 0.35, 0.61]}><boxGeometry args={[0.4, 0.5, 0.02]} /><Clay color="#8C5E3C" /></mesh>
+    </group>
+  )
+}
+
+function Chicken({ home, r = 1.4, seed = 0 }: { home: Vec3; r?: number; seed?: number }) {
   const g = useRef<THREE.Group>(null)
   useFrame(({ clock }) => {
     if (!g.current) return
-    g.current.rotation.y = Math.sin(clock.elapsedTime * 0.12) * 0.12
-    g.current.position.y = Math.sin(clock.elapsedTime * 0.6) * 0.06
+    const t = clock.elapsedTime * 0.35 + seed
+    const x = home[0] + Math.sin(t) * r, z = home[2] + Math.sin(t * 1.7) * r * 0.5
+    const dx = Math.cos(t) * r, dz = Math.cos(t * 1.7) * 1.7 * r * 0.5
+    g.current.position.set(x, Math.abs(Math.sin(clock.elapsedTime * 8 + seed)) * 0.04, z)
+    g.current.rotation.y = Math.atan2(dx, dz)
   })
-  return <group ref={g}>{children}</group>
+  return (
+    <group ref={g} scale={0.75}>
+      <mesh position={[0, 0.32, 0]} castShadow scale={[0.9, 0.85, 1.1]}><sphereGeometry args={[0.28, 16, 12]} /><Jelly color="#FFFFFF" rough={0.5} /></mesh>
+      <mesh position={[0, 0.58, 0.18]} castShadow><sphereGeometry args={[0.16, 14, 10]} /><Jelly color="#FFFFFF" rough={0.5} /></mesh>
+      <mesh position={[0, 0.76, 0.18]}><sphereGeometry args={[0.06, 10, 8]} /><Jelly color="#F0574C" /></mesh>
+      <mesh position={[0, 0.56, 0.34]} rotation={[Math.PI / 2, 0, 0]}><coneGeometry args={[0.05, 0.12, 6]} /><Jelly color="#FFB020" /></mesh>
+      {[-0.07, 0.07].map(x => <mesh key={x} position={[x, 0.62, 0.3]}><sphereGeometry args={[0.025, 8, 6]} /><meshBasicMaterial color="#22170D" /></mesh>)}
+    </group>
+  )
+}
+
+function FarmFlowers() {
+  const spots = useMemo(() => {
+    const cols = ['#F9B8D1', '#CDB9F4', '#FFE07A', '#FFFFFF', '#FFC9A8']
+    const out: { p: Vec3; c: string }[] = []
+    for (let i = 0; i < 40; i++) {
+      const side = i % 2 ? 1 : -1
+      out.push({ p: [side * (1.3 + (i % 5) * 0.12), 0.08, 1 + ((i * 0.37) % 6.2)], c: cols[i % cols.length] })
+    }
+    for (let i = 0; i < 26; i++) out.push({ p: [-FARM_W + 0.6 + ((i * 2.1) % (FARM_W * 2 - 1.2)), 0.08, FARM_D - 0.5 - (i % 2) * 0.3], c: cols[(i + 2) % cols.length] })
+    return out
+  }, [])
+  return (
+    <group>
+      {spots.map((f, i) => (
+        <group key={i} position={f.p}>
+          <mesh><sphereGeometry args={[0.09, 10, 8]} /><Jelly color={f.c} /></mesh>
+          <mesh position={[0, 0.05, 0]}><sphereGeometry args={[0.04, 8, 6]} /><Jelly color="#FFD34D" /></mesh>
+        </group>
+      ))}
+    </group>
+  )
+}
+
+// ── orthographic camera: flat "game board" look that fits the screen width
+function OrthoFit({ narrow }: { narrow: boolean }) {
+  const { camera, size } = useThree()
+  useEffect(() => {
+    const visible = narrow ? 17 : size.width < 900 ? 23 : 25.5
+    const cam = camera as THREE.OrthographicCamera
+    cam.zoom = size.width / visible
+    cam.position.set(narrow ? 2.4 : 0, 22, 15)
+    cam.lookAt(narrow ? 2.4 : 0, 0, narrow ? 1.6 : 1.4)
+    cam.updateProjectionMatrix()
+  }, [camera, size.width, size.height, narrow])
+  return null
 }
 
 export default function World({ signs, name, touch }: { signs: WorldSign[]; name: string; touch: boolean }) {
   const s = (k: string) => signs.find(x => x.key === k)
   const approvals = s('approvals')
+  const [narrow, setNarrow] = useState(false)
+  useEffect(() => {
+    const m = window.matchMedia('(max-width: 768px)')
+    const on = () => setNarrow(m.matches)
+    on(); m.addEventListener('change', on)
+    return () => m.removeEventListener('change', on)
+  }, [])
+  void touch
   return (
-    <Canvas shadows dpr={[1, 2]} camera={{ position: [12, 10.2, 13.6], fov: 34 }} gl={{ antialias: true, toneMapping: THREE.NeutralToneMapping, toneMappingExposure: 1.05 }} onPointerMissed={() => { document.body.style.cursor = '' }}>
-      <ambientLight intensity={0.3} />
-      <hemisphereLight args={["#FFFFFF", "#F2C9B8", 0.55]} />
-      <directionalLight position={[6, 11, 5]} intensity={1.9} castShadow shadow-mapSize={[1024, 1024]} shadow-camera-left={-8} shadow-camera-right={8} shadow-camera-top={8} shadow-camera-bottom={-8} shadow-bias={-0.0004} />
-      {/* soft studio reflections for the jelly shine (built-in, nothing downloaded) */}
+    <Canvas shadows orthographic dpr={[1, 2]} camera={{ position: [0, 22, 15], zoom: 40, near: 0.1, far: 200 }} gl={{ antialias: true, toneMapping: THREE.NeutralToneMapping, toneMappingExposure: 1.05 }} onPointerMissed={() => { document.body.style.cursor = ''; window.dispatchEvent(new CustomEvent('yuan-sign', { detail: null })) }}>
+      <OrthoFit narrow={narrow} />
+      <color attach="background" args={['#A9DC86']} />
+      <ambientLight intensity={0.45} />
+      <hemisphereLight args={['#FFFFFF', '#CFE8B0', 0.6]} />
+      <directionalLight position={[-8, 16, 10]} intensity={1.7} color="#FFF4E0" castShadow shadow-mapSize={[2048, 2048]} shadow-camera-left={-18} shadow-camera-right={18} shadow-camera-top={14} shadow-camera-bottom={-14} shadow-bias={-0.0004} />
       <Environment resolution={64}>
-        <Lightformer intensity={1.2} position={[0, 5, 5]} scale={[10, 5, 1]} color="#FFFFFF" />
-        <Lightformer intensity={1.2} position={[-5, 2, -2]} scale={[6, 4, 1]} color="#FFE3EE" />
-        <Lightformer intensity={1.2} position={[5, 2, -2]} scale={[6, 4, 1]} color="#E3F1FF" />
+        <Lightformer intensity={1} position={[0, 5, 5]} scale={[10, 5, 1]} color="#FFFFFF" />
+        <Lightformer intensity={0.8} position={[-5, 2, -2]} scale={[6, 4, 1]} color="#FFF0E0" />
       </Environment>
 
-      <Sway>
-        <Island />
-        <Barn pos={[-2.7, 0, -1.3]} href={s('cash-in')?.href} />
-        <House pos={[2.7, 0, -1.2]} href={s('customers')?.href} />
-        <Windmill pos={[0.3, 0, -3.3]} href={s('tasks')?.href} />
-        <Mailbox pos={[3.5, 0, 0.9]} href={approvals?.href} flag={!!approvals?.alert} />
-        <Tractor pos={[-2.7, 0, 3.5]} href={s('cash-out')?.href} />
-        <Pond pos={[3.0, 0, 2.4]} />
-        <PassionTrellis pos={[-3.7, 0, 1.4]} />
-        <Fence from={[-4.6, 0.4]} to={[-2.6, 2.3]} />
-        <Fence from={[-2.6, 2.3]} to={[-1.9, 1.2]} />
+      <Ground />
+      <DirtPath />
 
-        <Tree pos={[-4.4, 0, -2.4]} kind="durian" s={1.05} />
-        <Tree pos={[-4.7, 0, -0.3]} kind="pink" s={0.85} />
-        <Tree pos={[4.6, 0, -2.0]} kind="mangosteen" />
-        <Tree pos={[4.8, 0, 0.3]} kind="peach" s={0.8} />
-        <Tree pos={[-1.2, 0, -4.4]} kind="rambutan" s={0.9} />
-        <Tree pos={[2.4, 0, -4.2]} kind="lemon" s={0.85} />
-        <Tree pos={[2.9, 0, 4.4]} kind="pink" s={0.7} />
-        <Tree pos={[4.3, 0, 3.6]} kind="durian" s={0.75} />
-        <Tree pos={[-4.6, 0, 2.4]} kind="mangosteen" s={0.75} />
-        <Flowers />
+      {/* back row: farmhouse, barn, windmill, coop */}
+      <House pos={[0, 0, -4.3]} rot={0} href={s('customers')?.href} />
+      <ShippingBin pos={[2.2, 0, -3.5]} />
+      <Mailbox pos={[-1.7, 0, -3.1]} rot={0} href={approvals?.href} flag={!!approvals?.alert} />
+      <Barn pos={[5.6, 0, -4.7]} rot={0} href={s('cash-in')?.href} />
+      <Windmill pos={[9.6, 0, -4.8]} rot={0} href={s('tasks')?.href} />
+      <Coop pos={[11.2, 0, -2.6]} />
+      <Chicken home={[10.4, 0, -0.9]} seed={0} />
+      <Chicken home={[11.3, 0, -0.4]} seed={2.1} r={1.1} />
+      <Chicken home={[9.8, 0, 0.2]} seed={4.4} r={0.9} />
+      <Tractor pos={[-4.6, 0, -1.3]} rot={Math.PI / 2} href={s('cash-out')?.href} />
 
-        <Buddy kind="durian" pos={[0.15, 0, 3.2]} always={`Hello ${name}!`} lines={[`Hello ${name}!`, 'King of fruits, at your service 👑', 'Smell that? Success! 😋', 'Let’s sell some durians!', '#durYuan 💛']} />
-        <Buddy kind="mangosteen" pos={[-1.6, 0, 0.3]} lines={['Queen of fruits! 💜', 'Sweet day ahead~', 'Purple power! ✨']} />
-        <Buddy kind="passion" pos={[-0.9, 0, 4.4]} lines={['So much passion! 💛', 'Happy Goldens!', 'Fresh from the orchard!']} />
-        <Buddy kind="rambutan" pos={[2.0, 0, 0.4]} lines={['Hairy but sweet 😎', 'Hi hi hi! 👋', 'Red hot sales! 🔥']} />
+      {/* fields + orchard */}
+      <CropField pos={[-8.6, 0, 1.4]} cols={6} rows={4} crop="passion" />
+      <CropField pos={[-4.3, 0, 3.6]} cols={3} rows={3} crop="sprout" />
+      <PassionTrellis pos={[-9.2, 0, -2.4]} />
+      {[[4.6, 2.2, 'durian'], [6.8, 2.2, 'mangosteen'], [9.0, 2.2, 'durian'], [11.2, 2.2, 'rambutan'],
+        [4.6, 4.8, 'mangosteen'], [6.8, 4.8, 'durian'], [9.0, 4.8, 'rambutan'], [11.2, 4.8, 'mangosteen']].map(([x, z, k], i) => (
+        <Tree key={i} pos={[x as number, 0, z as number]} kind={k as TreeKind} s={0.9} />
+      ))}
+      <Pond pos={[2.4, 0, 4.4]} />
 
-        <Sign s={s('cash-in')} pos={[-2.7, 3.1, -1.3]} />
-        <Sign s={s('customers')} pos={[2.7, 3.0, -1.2]} />
-        <Sign s={s('tasks')} pos={[0.3, 3.4, -3.3]} />
-        <Sign s={approvals} pos={[3.5, 1.9, 0.9]} />
-        <Sign s={s("cash-out")} pos={[-2.7, 1.8, 3.5]} />
-      </Sway>
+      {/* fence around the farm, gate at the front */}
+      <Fence from={[-FARM_W, -FARM_D]} to={[FARM_W, -FARM_D]} />
+      <Fence from={[-FARM_W, -FARM_D]} to={[-FARM_W, FARM_D]} />
+      <Fence from={[FARM_W, -FARM_D]} to={[FARM_W, FARM_D]} />
+      <Fence from={[-FARM_W, FARM_D]} to={[-1.3, FARM_D]} />
+      <Fence from={[1.3, FARM_D]} to={[FARM_W, FARM_D]} />
 
-      <Cloud pos={[-4.5, 4.4, -3]} s={0.85} />
-      <Cloud pos={[4.6, 4.6, -3.2]} s={0.95} speed={0.25} />
-      <Cloud pos={[0.2, 5.2, -5.5]} s={0.7} speed={0.4} />
-      <Sparkles count={50} scale={[13, 6, 13]} position={[0, 3, 0]} size={4} speed={0.3} color="#FFFFFF" />
-      <ContactShadows position={[0, -2.05, 0]} opacity={0.3} scale={18} blur={2.6} far={4} color="#C98F86" />
+      {/* pastel trees outside the fence */}
+      {[-14.5, -11, -7.5, -1.5, 1.8, 5.5, 12, 15].map((x, i) => (
+        <Tree key={`b${i}`} pos={[x, 0, -8.6 - (i % 2) * 0.8]} kind={(['pink', 'peach', 'lemon', 'pink', 'peach', 'lemon', 'pink', 'peach'] as TreeKind[])[i]} s={1.1} />
+      ))}
+      {[-3.5, 0.5, 3.5].map((z, i) => <Tree key={`l${i}`} pos={[-15, 0, z]} kind={i % 2 ? 'peach' : 'pink'} s={1} />)}
+      {[-3.5, 0.5, 3.5].map((z, i) => <Tree key={`r${i}`} pos={[15, 0, z]} kind={i % 2 ? 'lemon' : 'pink'} s={1} />)}
+      <FarmFlowers />
 
-      <CameraFit />
-      <Controls touch={touch} />
+      {/* the fruit gang, out in the yard */}
+      <Buddy kind="durian" pos={[0, 0, 1.4]} wander={0.4} always={`Hello ${name}!`} lines={[`Hello ${name}!`, 'King of fruits, at your service 👑', 'Smell that? Success! 😋', 'Let’s sell some durians!', '#durYuan 💛']} />
+      <Buddy kind="mangosteen" pos={[-2.4, 0, 0.4]} wander={0.9} lines={['Queen of fruits! 💜', 'Sweet day ahead~', 'Purple power! ✨']} />
+      <Buddy kind="passion" pos={[-6.4, 0, 5.2]} wander={0.8} lines={['So much passion! 💛', 'Happy Goldens!', 'Fresh from the orchard!']} />
+      <Buddy kind="rambutan" pos={[2.8, 0, 0.6]} wander={0.9} lines={['Hairy but sweet 😎', 'Hi hi hi! 👋', 'Red hot sales! 🔥']} />
+
+      <Sign s={s('cash-in')} pos={narrow ? [5.0, 3.3, -6.2] : [5.6, 3.3, -4.7]} />
+      <Sign s={s('customers')} pos={[0, 3.2, -4.3]} />
+      <Sign s={s('tasks')} pos={narrow ? [9.6, 3.6, -1.6] : [9.6, 3.6, -4.8]} />
+      <Sign s={approvals} pos={[-1.7, 1.9, -3.1]} />
+      <Sign s={s('cash-out')} pos={[-4.6, 1.9, -1.3]} />
+
+      <Sparkles count={30} scale={[28, 3, 16]} position={[0, 1.5, 0]} size={3} speed={0.25} color="#FFFFFF" />
     </Canvas>
   )
 }
