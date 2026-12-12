@@ -301,6 +301,17 @@ export async function submitReceipt(code: string, token: string, bytes: Buffer, 
   return { ok: true, status: 'needs_review' }
 }
 
+// Business line for the dashboard filter. A mixed order goes on the line of its
+// biggest item (by RM), never split.
+const LINE_OF: Record<string, string> = {
+  royale: 'duryuan', taster: 'duryuan', mangosteen: 'duryuan', pulasan: 'duryuan', rambutan: 'duryuan',
+  passionfruit: 'passionfruit', honey: 'honey',
+}
+export function orderLine(items: OrderLine[]): string {
+  const main = [...items].sort((a, b) => b.line_total - a.line_total)[0]
+  return (main && LINE_OF[main.id]) || 'duryuan'
+}
+
 // Book a paid order: status → paid, add the money to Cash In, and make sure the
 // buyer is in the Customers list. Safe to call twice (only the first one books).
 export async function bookPaid(orderId: number, by: string): Promise<boolean> {
@@ -317,7 +328,7 @@ export async function bookPaid(orderId: number, by: string): Promise<boolean> {
     category: 'cash_in', status: 'paid', amount: o.total, due_date: today,
     title: `Order ${o.code} — ${o.name}`,
     notes: o.items.map(l => `${l.qty}× ${l.variant || l.name}`).join(', '),
-    meta: { customer: o.name, order_code: o.code, source: 'shop', method: 'DuitNow QR' },
+    meta: { customer: o.name, order_code: o.code, source: 'shop', method: 'DuitNow QR', line: orderLine(o.items) },
   }).select('id').single()
   await supabase.from('shop_orders').update({ customer_id: customerId, cash_in_id: ci?.id ?? null }).eq('id', o.id)
   await supabase.from('activity_log').insert({
