@@ -55,10 +55,10 @@ export async function proxy(req: NextRequest) {
 //   • /api/telegram                     — Telegram's webhook (own secret-header guard)
 //   • /api/cron-daily                   — the daily cron (own Bearer guard)
 //   • /manifest.webmanifest, /manifest.json, /icons/*, /favicon.ico,
-//     /apple-touch-icon*, /_next/*      — what the home-screen install + pages need
+//     /apple-touch-icon*, /fruit/*, /_next/* — what the home-screen install + pages need
 // A single missed exclusion here = a locked webhook, so keep this list tested.
 export const config = {
   matcher: [
-    '/((?!login|api/login|api/logout|setup|api/setup|api/telegram|api/cron-daily|manifest\\.webmanifest|manifest\\.json|icons|_next|favicon\\.ico|apple-touch-icon).*)',
+    '/((?!login|api/login|api/logout|setup|api/setup|api/telegram|api/cron-daily|manifest\\.webmanifest|manifest\\.json|icons|fruit|_next|favicon\\.ico|apple-touch-icon).*)',
   ],
 }

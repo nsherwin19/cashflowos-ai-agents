@@ -55,10 +55,37 @@ export default async function Dashboard() {
   const pct = customers.length ? Math.round((withAddr / customers.length) * 100) : 0
   const openTasks = rows.filter(r => r.category === 'task' && (r.status || '').toLowerCase() !== 'done').length
 
+  // Friendly hello in Malaysia time.
+  const hour = Number(new Date().toLocaleString('en-US', { hour: 'numeric', hour12: false, timeZone: 'Asia/Kuala_Lumpur' }))
+  const hello = hour < 12 ? 'Good morning' : hour < 18 ? 'Good afternoon' : 'Good evening'
+  const first = (me?.display_name || '').split(' ')[0]
+
   return (
-    <>
-      <h1 className="ph">Dashboard</h1>
-      <p className="cap">{money ? 'The river, the money, and what needs your YES.' : 'How the business is moving.'}</p>
+    <div className="dash">
+      {/* Soft orchard backdrop — fruit peeking from the edges, behind the cards. */}
+      <div className="orchard" aria-hidden="true">
+        <img src="/fruit/passionfruit-half.svg" className="o1" alt="" />
+        <img src="/fruit/mangosteen.svg" className="o2" alt="" />
+        <img src="/fruit/leaf.svg" className="o3" alt="" />
+        <img src="/fruit/durian.svg" className="o4" alt="" />
+        <img src="/fruit/mangosteen-open.svg" className="o5" alt="" />
+        <img src="/fruit/leaf.svg" className="o6" alt="" />
+        <img src="/fruit/passionfruit.svg" className="o7" alt="" />
+      </div>
+
+      <section className="hero">
+        <div className="hero-text">
+          <p className="hero-tag">🌱 From our orchard to your table</p>
+          <h1 className="hero-h">{hello}{first ? `, ${first}` : ''}!</h1>
+          <p className="hero-sub">{money ? 'Here’s the money, the river, and what needs your YES.' : 'Here’s how the orchard business is moving.'}</p>
+        </div>
+        <div className="hero-fruit" aria-hidden="true">
+          <img src="/fruit/durian.svg" className="hf-durian" alt="" />
+          <img src="/fruit/passionfruit.svg" className="hf-passion" alt="" />
+          <img src="/fruit/mangosteen.svg" className="hf-mangosteen" alt="" />
+          <img src="/fruit/leaf.svg" className="hf-leaf" alt="" />
+        </div>
+      </section>
 
       <div className="grid">
         {money ? <Stat label="Cash In" value={rm(cashIn)} /> : null}
@@ -108,6 +135,6 @@ export default async function Dashboard() {
       </div>
 
       {money ? <FunnelBar funnel={funnel} /> : null}
-    </>
+    </div>
   )
 }

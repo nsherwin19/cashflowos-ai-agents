@@ -423,3 +423,54 @@ body.bare { background: var(--navy); }
 @keyframes ms-fade { from { opacity: 0; } to { opacity: 1; } }
 @media (min-width: 769px) { .ms-backdrop { display: none !important; } }
 .ph-row > .btn { margin-bottom: 18px; }
+
+/* ============================================================ DASHBOARD — Yuan orchard look
+   A sunny brand-yellow hello banner with the fruit gang, and soft fruit
+   peeking from the page edges behind the cards. */
+.dash { position: relative; isolation: isolate; }
+.dash > :not(.orchard) { position: relative; z-index: 1; }
+.orchard { position: absolute; inset: -20px -34px 0; z-index: 0; pointer-events: none; overflow: hidden; }
+.orchard img { position: absolute; opacity: .16; }
+.orchard .o1 { width: 150px; top: 330px; left: -55px; transform: rotate(-18deg); }
+.orchard .o2 { width: 120px; top: 560px; right: -30px; transform: rotate(14deg); }
+.orchard .o3 { width: 80px;  top: 470px; left: 40%; transform: rotate(35deg); opacity: .12; }
+.orchard .o4 { width: 170px; bottom: 40px; left: -60px; transform: rotate(12deg); }
+.orchard .o5 { width: 130px; bottom: -30px; right: 18%; transform: rotate(-10deg); }
+.orchard .o6 { width: 70px;  bottom: 160px; right: 4%; transform: rotate(-40deg); opacity: .12; }
+.orchard .o7 { width: 110px; top: 300px; right: 30%; transform: rotate(8deg); opacity: .1; }
+
+.hero {
+  display: flex; align-items: center; justify-content: space-between; gap: 10px;
+  min-height: 170px; margin: 4px 0 24px; padding: 22px 26px; overflow: hidden;
+  border-radius: var(--r-28); color: var(--navy);
+  background:
+    radial-gradient(circle at 92% 120%, rgba(255,255,255,.55) 0 90px, transparent 91px),
+    radial-gradient(circle at 70% -40%, rgba(255,255,255,.35) 0 110px, transparent 111px),
+    linear-gradient(115deg, #FFE27A 0%, var(--sun) 55%, #FFB703 100%);
+  box-shadow: 0 10px 30px rgba(255,183,3,.25);
+}
+.hero-text { min-width: 0; }
+.hero-tag { display: inline-block; margin: 0 0 8px; padding: 4px 11px; border-radius: var(--r-pill); background: rgba(255,255,255,.6); font-size: 12px; font-weight: 700; }
+.hero-h { margin: 0; font-size: 30px; font-weight: 800; letter-spacing: -.015em; line-height: 1.15; }
+.hero-sub { margin: 6px 0 0; font-size: 14.5px; color: rgba(20,33,61,.75); font-weight: 500; }
+.hero-fruit { position: relative; width: 290px; height: 150px; flex-shrink: 0; }
+.hero-fruit img { position: absolute; filter: drop-shadow(0 6px 8px rgba(20,33,61,.18)); animation: bob 4.5s ease-in-out infinite; }
+.hf-durian     { width: 128px; left: 0;     bottom: -6px; animation-delay: -1s !important; }
+.hf-passion    { width: 104px; left: 100px; bottom: -14px; z-index: 2; }
+.hf-mangosteen { width: 112px; right: 0;    bottom: 4px;  animation-delay: -2.2s !important; }
+.hf-leaf       { width: 46px;  left: 118px; top: 0; transform: rotate(-25deg); animation: none !important; filter: none !important; }
+@keyframes bob { 0%, 100% { translate: 0 0; } 50% { translate: 0 -6px; } }
+@media (prefers-reduced-motion: reduce) { .hero-fruit img { animation: none; } }
+
+/* stat cards sit on the orchard: a touch of glass */
+.dash .grid .stat { box-shadow: 0 6px 18px rgba(20,33,61,.06); }
+
+@media (max-width: 768px) {
+  .hero { flex-direction: column; align-items: flex-start; padding: 18px 18px 0; min-height: 0; }
+  .hero-h { font-size: 24px; }
+  .hero-fruit { width: 100%; max-width: 280px; height: 118px; align-self: center; }
+  .hf-durian { width: 104px; } .hf-passion { width: 86px; left: 88px; } .hf-mangosteen { width: 92px; }
+  .hf-leaf { left: 104px; width: 38px; }
+  .orchard { inset: -12px -14px 0; }
+  .orchard img { opacity: .13; }
+}
