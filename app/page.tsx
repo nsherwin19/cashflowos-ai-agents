@@ -4,7 +4,8 @@ import { getCurrentUser } from '@/lib/users'
 import { canSeeMoney, canUse } from '@/lib/perms'
 import FunnelBar from '@/app/_components/FunnelBar'
 import Stat from '@/app/_components/Stat'
-import FruitStage from '@/app/_components/FruitStage'
+import OrchardWorld from '@/app/_components/world/OrchardWorld'
+import type { WorldSign } from '@/app/_components/world/World'
 
 export const dynamic = 'force-dynamic'
 
@@ -64,27 +65,25 @@ export default async function Dashboard() {
   const NICKNAMES: Record<string, string> = { nsherwin: 'Win' }
   const nickname = (me && NICKNAMES[me.username]) || first || 'there'
 
+  // Signs over the orchard buildings — only for tabs this person may open;
+  // money amounts only for people allowed to see money.
+  const can = (k: Parameters<typeof canUse>[1]) => !!me && canUse(me, k)
+  const signs = ([
+    can('cash-in') ? { key: 'cash-in', title: 'Cash In', value: money ? rm(cashIn) : undefined, href: '/cash-in', ico: '💰' } : null,
+    can('cash-out') ? { key: 'cash-out', title: 'Cash Out', value: money ? rm(cashOut) : undefined, href: '/cash-out', ico: '🚜' } : null,
+    can('customers') ? { key: 'customers', title: 'Customers', value: String(customers.length), href: '/customers', ico: '🏡' } : null,
+    can('tasks') ? { key: 'tasks', title: 'Tasks', value: `${openTasks} open`, href: '/tasks', ico: '🌀' } : null,
+    approvals ? { key: 'approvals', title: 'Needs your YES', value: String(waiting), href: '/approvals', ico: '📮', alert: waiting > 0 } : null,
+  ] as (WorldSign | null)[]).filter((x): x is WorldSign => !!x)
+
   return (
     <div className="dash">
-      {/* Soft orchard backdrop — fruit peeking from the edges, behind the cards. */}
-      <div className="orchard" aria-hidden="true">
-        <img src="/fruit/passionfruit-half.svg" className="o1" alt="" />
-        <img src="/fruit/mangosteen.svg" className="o2" alt="" />
-        <img src="/fruit/leaf.svg" className="o3" alt="" />
-        <img src="/fruit/durian.svg" className="o4" alt="" />
-        <img src="/fruit/mangosteen-open.svg" className="o5" alt="" />
-        <img src="/fruit/leaf.svg" className="o6" alt="" />
-        <img src="/fruit/passionfruit.svg" className="o7" alt="" />
-      </div>
-
-      <section className="hero">
-        <div className="hero-text">
-          <p className="hero-tag">🌱 From our orchard to your table</p>
-          <h1 className="hero-h">{hello}{first ? `, ${first}` : ''}!</h1>
-          <p className="hero-sub">{money ? 'Here’s the money, the river, and what needs your YES.' : 'Here’s how the orchard business is moving.'}</p>
-        </div>
-        <FruitStage name={nickname} />
-      </section>
+      <OrchardWorld
+        signs={signs}
+        name={nickname}
+        hello={`${hello}${first ? `, ${first}` : ''}!`}
+        sub={money ? 'Welcome to your orchard — tap a building to open it.' : 'Here’s how the orchard business is moving.'}
+      />
 
       <div className="grid">
         {money ? <Stat label="Cash In" value={rm(cashIn)} fruit="passion" /> : null}
