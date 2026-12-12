@@ -1,11 +1,11 @@
 'use client'
 import { useState } from 'react'
 
-// The lock screen. One passcode field, friendly copy. On success the server sets
-// the session cookie and we send you to your HQ. This page is EXCLUDED from the
-// passcode gate in proxy.ts (you can't log in through a locked login page).
+// The login screen: username + password. Accounts are created by the owner in the
+// Admin tab; each person sets their own password from a one-time link.
 export default function Login() {
-  const [passcode, setPasscode] = useState('')
+  const [username, setUsername] = useState('')
+  const [password, setPassword] = useState('')
   const [error, setError] = useState('')
   const [busy, setBusy] = useState(false)
 
@@ -17,20 +17,21 @@ export default function Login() {
       const res = await fetch('/api/login', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ passcode }),
+        body: JSON.stringify({ username, password }),
       })
       const body = await res.json().catch(() => ({}))
       if (res.ok && body.ok) {
-        window.location.href = '/'
+        window.location.href = body.home || '/'
         return
       }
-      if (body.reason === 'no_passcode_set') {
-        setError("No passcode is set yet, so there's nothing to unlock — just open the app.")
-      } else {
-        setError("That code didn't match. Try again.")
-      }
+      setError(
+        body.reason === 'locked' ? 'Too many wrong tries. Please wait 15 minutes and try again.'
+        : body.reason === 'switched_off' ? 'Your account is switched off. Ask the owner to switch it back on.'
+        : body.reason === 'not_configured' ? 'The app isn’t connected to its database yet.'
+        : 'Wrong username or password.',
+      )
     } catch {
-      setError('Something went wrong reaching the server. Check your connection and try again.')
+      setError('Couldn’t reach the server. Check your connection and try again.')
     } finally {
       setBusy(false)
     }
@@ -39,27 +40,41 @@ export default function Login() {
   return (
     <div className="login-wrap">
       <form className="login-card" onSubmit={submit}>
-        <div className="brand" style={{ marginBottom: 8 }}>
-          <img className="logo-img" src="/icons/logo-mark.png" alt="" aria-hidden="true" /> Yuan
+        <div className="login-brand">
+          <img src="/icons/logo-mark.png" alt="" aria-hidden="true" />
+          <span>Yuan</span>
         </div>
-        <h1 className="ph" style={{ fontSize: 18 }}>Enter your passcode</h1>
-        <p className="cap" style={{ margin: '4px 0 16px' }}>
-          A lock on the door, not bank-grade security — just enough to keep your numbers private.
-        </p>
-        <input
-          className="login-input"
-          type="password"
-          inputMode="text"
-          autoComplete="current-password"
-          placeholder="Passcode"
-          value={passcode}
-          onChange={e => setPasscode(e.target.value)}
-          autoFocus
-        />
+        <h1 className="ph" style={{ fontSize: 18 }}>Log in</h1>
+        <p className="cap" style={{ margin: '4px 0 16px' }}>Use the username the owner gave you.</p>
+        <label className="fld">
+          <span>Username</span>
+          <input
+            className="login-input"
+            autoCapitalize="none"
+            autoCorrect="off"
+            autoComplete="username"
+            value={username}
+            onChange={e => setUsername(e.target.value)}
+            autoFocus
+          />
+        </label>
+        <label className="fld">
+          <span>Password</span>
+          <input
+            className="login-input"
+            type="password"
+            autoComplete="current-password"
+            value={password}
+            onChange={e => setPassword(e.target.value)}
+          />
+        </label>
         {error ? <p className="login-error">{error}</p> : null}
-        <button className="btn" type="submit" disabled={busy || !passcode} style={{ width: '100%', marginTop: 12 }}>
-          {busy ? 'Checking…' : 'Unlock'}
+        <button className="btn" type="submit" disabled={busy || !username || !password} style={{ width: '100%', marginTop: 14 }}>
+          {busy ? 'Checking…' : 'Log in'}
         </button>
+        <p className="cap" style={{ margin: '14px 0 0', fontSize: 12 }}>
+          Forgot your password? Ask the owner for a new set-password link.
+        </p>
       </form>
     </div>
   )

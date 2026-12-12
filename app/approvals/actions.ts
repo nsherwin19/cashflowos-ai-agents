@@ -13,6 +13,7 @@ import { revalidatePath } from 'next/cache'
 import { claim, executeClaimed, summarizeResult } from '@/lib/actions'
 import { editMessageReplyMarkup, sendMessage } from '@/lib/telegram'
 import { logRun } from '@/lib/runs'
+import { requireUser, logActivity } from '@/lib/users'
 
 // In-app decisions are made by the owner. Stamp their chat id if we know it.
 const approverId = () => (process.env.OWNER_CHAT_ID ? Number(process.env.OWNER_CHAT_ID) : null)
@@ -20,6 +21,7 @@ const approverId = () => (process.env.OWNER_CHAT_ID ? Number(process.env.OWNER_C
 const plain = (s: string) => s.replace(/<[^>]+>/g, '').replace(/&amp;/g, '&')
 
 export async function approveAction(id: number): Promise<{ ok: boolean; message: string }> {
+  const me = await requireUser('approvals')
   const claimed = await claim(id, approverId(), 'executing')
   if (!claimed) {
     revalidatePath('/approvals')
@@ -39,12 +41,14 @@ export async function approveAction(id: number): Promise<{ ok: boolean; message:
   }
   revalidatePath('/approvals')
   revalidatePath('/')
+  await logActivity(me, 'approval.approve', `Approved request #${id}${outcome.ok ? '' : ' (but it failed)'}`, { action_id: id, agent: claimed.agent_key })
   return outcome.ok
     ? { ok: true, message: plain(summarizeResult(outcome.result)) }
     : { ok: false, message: `Approved, but the action failed: ${outcome.error}. It's logged in Activity.` }
 }
 
 export async function rejectAction(id: number): Promise<{ ok: boolean; message: string }> {
+  const me = await requireUser('approvals')
   const claimed = await claim(id, approverId(), 'rejected')
   if (!claimed) {
     revalidatePath('/approvals')
@@ -55,6 +59,7 @@ export async function rejectAction(id: number): Promise<{ ok: boolean; message: 
     await sendMessage(claimed.notify_chat_id, '❌ Rejected in the app — nothing was done.')
   }
   await logRun(claimed.agent_key, 'rejected', { action_id: id, by: approverId() ?? 'app' })
+  await logActivity(me, 'approval.reject', `Rejected request #${id}`, { action_id: id, agent: claimed.agent_key })
   revalidatePath('/approvals')
   return { ok: true, message: 'Rejected — nothing was done.' }
 }

@@ -1,5 +1,6 @@
 import { supabase, supabaseConfigured } from '@/lib/supabase'
 import Empty from '@/app/_components/Empty'
+import VaultUpload from './VaultUpload'
 
 // 🔒 Don't edit — this keeps your robot safe.
 // The Vault reads private files and hands the browser SHORT-LIVED signed URLs,
@@ -80,8 +81,10 @@ export default async function Vault() {
 
   return (
     <>
-      <h1 className="ph">Vault 📸</h1>
+      <h1 className="ph">Vault</h1>
       <p className="cap">Every receipt &amp; document your robot filed — shown via short-lived signed links.</p>
+
+      <VaultUpload />
 
       {/* A read error (usually schema not run yet) — calm, plain English. */}
       {error ? (

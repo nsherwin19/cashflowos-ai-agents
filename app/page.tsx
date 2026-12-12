@@ -1,5 +1,7 @@
-import { getRecords, getFunnel, rm } from '@/lib/records'
+import { getRecords, getFunnel, rm, type Rec } from '@/lib/records'
 import { supabase, supabaseConfigured } from '@/lib/supabase'
+import { getCurrentUser } from '@/lib/users'
+import { canSeeMoney, canUse } from '@/lib/perms'
 import FunnelBar from '@/app/_components/FunnelBar'
 import Stat from '@/app/_components/Stat'
 
@@ -17,8 +19,13 @@ async function proposedCount(): Promise<number> {
   return count ?? 0
 }
 
+// The record's money date: meta.date if set, else when it was saved.
+const monthOf = (r: Rec) => String(r.meta?.date || r.due_date || r.created_at || '').slice(0, 7)
+
 export default async function Dashboard() {
-  const [rows, waiting] = await Promise.all([getRecords(), proposedCount()])
+  const [rows, waiting, me] = await Promise.all([getRecords(), proposedCount(), getCurrentUser()])
+  const money = !!me && canSeeMoney(me)
+  const approvals = !!me && canUse(me, 'approvals')
   const funnel = getFunnel(rows)
 
   // ── The Money row ───────────────────────────────────────────────
@@ -26,30 +33,81 @@ export default async function Dashboard() {
     rows
       .filter(r => r.category === cat && (!statuses || statuses.includes((r.status || '').toLowerCase())))
       .reduce((s, r) => s + Number(r.amount || 0), 0)
-
   const cashIn = sum('cash_in')
   const cashOut = sum('cash_out')
   const net = cashIn - cashOut
   // "Who owes me" = money-in that hasn't landed yet (waiting / overdue / unpaid).
   const owed = sum('cash_in', ['waiting', 'overdue', 'unpaid', 'pending'])
 
+  // ── Last 6 months, Cash In vs Cash Out ─────────────────────────
+  const now = new Date()
+  const months = Array.from({ length: 6 }, (_, i) => {
+    const d = new Date(now.getFullYear(), now.getMonth() - 5 + i, 1)
+    const key = `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}`
+    const tot = (cat: string) => rows.filter(r => r.category === cat && monthOf(r) === key).reduce((s, r) => s + Number(r.amount || 0), 0)
+    return { key, label: d.toLocaleString('en-MY', { month: 'short' }), in: tot('cash_in'), out: tot('cash_out') }
+  })
+  const peak = Math.max(1, ...months.flatMap(m => [m.in, m.out]))
+
+  // ── Customer book ring ─────────────────────────────────────────
+  const customers = rows.filter(r => r.category === 'customer' && r.status !== 'archived')
+  const withAddr = customers.filter(r => String(r.meta?.address ?? '').trim()).length
+  const pct = customers.length ? Math.round((withAddr / customers.length) * 100) : 0
+  const openTasks = rows.filter(r => r.category === 'task' && (r.status || '').toLowerCase() !== 'done').length
+
   return (
     <>
       <h1 className="ph">Dashboard</h1>
-      <p className="cap">The river, the money, and what needs your YES.</p>
+      <p className="cap">{money ? 'The river, the money, and what needs your YES.' : 'How the business is moving.'}</p>
 
-      {/* Row 1 — the funnel (whole-business river) */}
-      <FunnelBar funnel={funnel} />
-
-      {/* Row 2 — the money + the 🙋 count */}
-      <p className="rowlabel">The Money</p>
       <div className="grid">
-        <Stat label="Cash In" value={rm(cashIn)} />
-        <Stat label="Cash Out" value={rm(cashOut)} />
-        <Stat label="Net" value={rm(net)} />
-        <Stat label="Who Owes Me" value={rm(owed)} />
-        <Stat label="🙋 Needs your YES" value={waiting} yes={waiting > 0} href="/approvals" />
+        {money ? <Stat label="Cash In" value={rm(cashIn)} /> : null}
+        {money ? <Stat label="Cash Out" value={rm(cashOut)} /> : null}
+        {money ? <Stat label="Net" value={rm(net)} /> : null}
+        {money ? <Stat label="Who Owes Me" value={rm(owed)} /> : null}
+        {!money ? <Stat label="Customers" value={customers.length} ico="👥" /> : null}
+        {!money ? <Stat label="Open tasks" value={openTasks} /> : null}
+        {approvals ? <Stat label="🙋 Needs your YES" value={waiting} yes={waiting > 0} href="/approvals" /> : null}
       </div>
+
+      <div className="dash-cols">
+        {money ? (
+          <section className="panel">
+            <div className="panel-head lav"><span>Cash In vs Cash Out · last 6 months</span></div>
+            <div className="panel-body">
+              <div className="bars" role="img" aria-label="Cash in and cash out for the last six months">
+                {months.map(m => (
+                  <div className="bar-grp" key={m.key} title={`${m.label}: in ${rm(m.in)} · out ${rm(m.out)}`}>
+                    <div className="bar-pair">
+                      <div className="bar-track"><div className="bar-fill in" style={{ height: `${(m.in / peak) * 100}%` }} /></div>
+                      <div className="bar-track"><div className="bar-fill out" style={{ height: `${(m.out / peak) * 100}%` }} /></div>
+                    </div>
+                    <span className="bar-lbl">{m.label}</span>
+                  </div>
+                ))}
+              </div>
+              <div className="legend">
+                <span><i style={{ background: 'var(--lav-deep)' }} />Cash In</span>
+                <span><i style={{ background: 'var(--pink-deep)' }} />Cash Out</span>
+              </div>
+            </div>
+          </section>
+        ) : (
+          <FunnelBar funnel={funnel} />
+        )}
+
+        <section className="panel">
+          <div className="panel-head mint"><span>Customer book</span></div>
+          <div className="panel-body" style={{ textAlign: 'center' }}>
+            <div className="ring" style={{ background: `conic-gradient(var(--mint-deep) ${pct * 3.6}deg, var(--soft) 0)` }}>
+              <div className="ring-in"><div><b>{customers.length}</b><span>customers</span></div></div>
+            </div>
+            <p className="cap tight">{withAddr} have a delivery address ({pct}%)</p>
+          </div>
+        </section>
+      </div>
+
+      {money ? <FunnelBar funnel={funnel} /> : null}
     </>
   )
 }

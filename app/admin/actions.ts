@@ -1,0 +1,109 @@
+'use server'
+
+// 🔒 Admin tab actions. Every one re-checks on the server that the caller is the
+// owner (requireOwner) — hiding the buttons is not enough on its own.
+import { revalidatePath } from 'next/cache'
+import { supabase } from '@/lib/supabase'
+import { requireOwner, logActivity, newSetupToken, baseUrl, USERNAME_RE, Forbidden, type AppUser } from '@/lib/users'
+import { tweaksFromChecked, GRANTABLE } from '@/lib/perms'
+
+export type AdminResult = { ok: boolean; message: string; link?: string }
+
+const fail = (e: unknown): AdminResult => ({
+  ok: false,
+  message: e instanceof Forbidden ? e.message : 'Something went wrong — please try again.',
+})
+
+async function getUser(id: number): Promise<AppUser | null> {
+  const { data } = await supabase.from('app_users').select('*').eq('id', id).maybeSingle()
+  return data as AppUser | null
+}
+
+async function issueLink(id: number): Promise<string> {
+  const t = newSetupToken()
+  const { error } = await supabase.from('app_users').update({ setup_token_hash: t.hash, setup_expires_at: t.expires }).eq('id', id)
+  if (error) throw new Error(error.message)
+  return `${await baseUrl()}/setup?token=${t.token}`
+}
+
+export async function createPerson(input: { display_name: string; username: string; role: string; checked?: string[] }): Promise<AdminResult> {
+  try {
+    const me = await requireOwner()
+    const display_name = input.display_name.trim()
+    const username = input.username.trim().toLowerCase()
+    const role = input.role === 'owner' ? 'owner' : 'staff'
+    if (!display_name) return { ok: false, message: 'Please enter their name.' }
+    if (!USERNAME_RE.test(username)) return { ok: false, message: 'Username: 3–30 lowercase letters, numbers, dots, dashes or underscores (no spaces).' }
+    const { data: taken } = await supabase.from('app_users').select('id').eq('username', username).maybeSingle()
+    if (taken) return { ok: false, message: `The username "${username}" is already taken.` }
+
+    const tweaks = role === 'staff' && input.checked ? tweaksFromChecked(input.checked) : { extra_tabs: [], removed_tabs: [] }
+    const { data, error } = await supabase
+      .from('app_users')
+      .insert({ display_name, username, role, ...tweaks, active: true })
+      .select('id')
+      .single()
+    if (error || !data) return { ok: false, message: 'Could not create the account.' }
+
+    const link = await issueLink(data.id)
+    await logActivity(me, 'user.create', `Added ${display_name} (${username}) as ${role === 'owner' ? 'Owner' : 'Staff'}`, { user_id: data.id })
+    revalidatePath('/admin')
+    return { ok: true, message: `${display_name} added. Send them this link to choose their password (valid 72 hours):`, link }
+  } catch (e) { return fail(e) }
+}
+
+export async function updateAccess(id: number, input: { display_name: string; role: string; checked: string[] }): Promise<AdminResult> {
+  try {
+    const me = await requireOwner()
+    const u = await getUser(id)
+    if (!u) return { ok: false, message: 'That person no longer exists.' }
+    const role = input.role === 'owner' ? 'owner' : 'staff'
+    if (u.id === me.id && role !== 'owner') return { ok: false, message: "You can't take away your own Owner role." }
+    const display_name = input.display_name.trim() || u.display_name
+    const tweaks = role === 'staff' ? tweaksFromChecked(input.checked) : { extra_tabs: [], removed_tabs: [] }
+    const { error } = await supabase.from('app_users').update({ display_name, role, ...tweaks }).eq('id', id)
+    if (error) return { ok: false, message: 'Could not save the changes.' }
+
+    const labels = (keys: string[]) => keys.map(k => GRANTABLE.find(g => g.key === k)?.label ?? k).join(', ')
+    const bits = [
+      role !== u.role ? `role → ${role === 'owner' ? 'Owner' : 'Staff'}` : '',
+      tweaks.extra_tabs.length ? `extra: ${labels(tweaks.extra_tabs)}` : '',
+      tweaks.removed_tabs.length ? `removed: ${labels(tweaks.removed_tabs)}` : '',
+      display_name !== u.display_name ? `renamed to ${display_name}` : '',
+    ].filter(Boolean)
+    await logActivity(me, 'user.access', `Changed access for ${display_name}${bits.length ? ` (${bits.join('; ')})` : ''}`, { user_id: id, role, ...tweaks })
+    revalidatePath('/admin')
+    return { ok: true, message: 'Saved. It takes effect on their next tap.' }
+  } catch (e) { return fail(e) }
+}
+
+export async function setActive(id: number, active: boolean): Promise<AdminResult> {
+  try {
+    const me = await requireOwner()
+    if (id === me.id) return { ok: false, message: "You can't switch yourself off." }
+    const u = await getUser(id)
+    if (!u) return { ok: false, message: 'That person no longer exists.' }
+    // Switching off also bumps the session version, so they're logged out everywhere at once.
+    const { error } = await supabase
+      .from('app_users')
+      .update(active ? { active: true } : { active: false, session_version: u.session_version + 1, setup_token_hash: null })
+      .eq('id', id)
+    if (error) return { ok: false, message: 'Could not save the change.' }
+    await logActivity(me, active ? 'user.switch_on' : 'user.switch_off', `${active ? 'Switched on' : 'Switched off'} ${u.display_name}`, { user_id: id })
+    revalidatePath('/admin')
+    return { ok: true, message: active ? `${u.display_name} can log in again.` : `${u.display_name} is switched off and logged out.` }
+  } catch (e) { return fail(e) }
+}
+
+export async function newPasswordLink(id: number): Promise<AdminResult> {
+  try {
+    const me = await requireOwner()
+    const u = await getUser(id)
+    if (!u) return { ok: false, message: 'That person no longer exists.' }
+    if (!u.active) return { ok: false, message: 'Switch them on first.' }
+    const link = await issueLink(id)
+    await logActivity(me, 'user.reset_link', `Sent a new set-password link to ${u.display_name}`, { user_id: id })
+    revalidatePath('/admin')
+    return { ok: true, message: `New link for ${u.display_name} (valid 72 hours). Their current password keeps working until they use it:`, link }
+  } catch (e) { return fail(e) }
+}

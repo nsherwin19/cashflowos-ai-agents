@@ -1,37 +1,64 @@
 import { NextResponse, type NextRequest } from 'next/server'
+import { COOKIE, verifySession, fetchSessionUser, touchLastSeen } from '@/lib/session'
+import { accessSet, homeHref, tabForPath } from '@/lib/perms'
 
-// 🔒 Don't edit — this keeps your robot safe.
-// The passcode gate. In Next 16 this file is called `proxy.ts` (the old name
-// `middleware.ts` is deprecated and would print scary warnings for beginners).
+// 🔒 The door. Runs on every page and API call (except the exclusions below).
 //
-// It's "a lock on the door, not bank-grade auth": if APP_PASSCODE is set and the
-// visitor has no session cookie, we bounce them to /login. If APP_PASSCODE is NOT
-// set, we DON'T gate anything — the app shows a calm setup banner instead, so a
-// half-configured clone never locks you out of your own HQ.
-export function proxy(req: NextRequest) {
-  const passcode = (process.env.APP_PASSCODE ?? '').trim()
-  if (!passcode) return NextResponse.next()          // no lock installed → open door
+//  1. No valid signed login cookie            → go to /login
+//  2. Person switched off, or logged out       → go to /login
+//     everywhere (session_version changed)
+//  3. Person not allowed on this tab           → go to their first allowed tab
+//
+// Permissions are read fresh from the database on each request, so switching
+// someone off or removing a tab in Admin takes effect immediately.
+export async function proxy(req: NextRequest) {
+  const path = req.nextUrl.pathname
+  const isApi = path.startsWith('/api/')
 
-  const session = req.cookies.get('cfo_session')?.value
-  if (session) return NextResponse.next()            // has the opaque session cookie → allow
+  const toLogin = () => {
+    if (isApi) return NextResponse.json({ ok: false, reason: 'login_required' }, { status: 401 })
+    const url = req.nextUrl.clone()
+    url.pathname = '/login'
+    url.search = ''
+    const res = NextResponse.redirect(url)
+    res.cookies.delete(COOKIE)
+    return res
+  }
 
-  const url = req.nextUrl.clone()
-  url.pathname = '/login'
-  return NextResponse.redirect(url)
+  const s = await verifySession(req.cookies.get(COOKIE)?.value)
+  if (!s) return toLogin()
+
+  const u = await fetchSessionUser(s.uid)
+  if (u === 'down') {
+    return new NextResponse("Can't reach the database right now — please try again in a minute.", { status: 503 })
+  }
+  if (!u || !u.active || u.session_version !== s.version) return toLogin()
+
+  const tab = tabForPath(path)
+  if (tab && !accessSet(u).has(tab)) {
+    if (isApi) return NextResponse.json({ ok: false, reason: 'no_access' }, { status: 403 })
+    const url = req.nextUrl.clone()
+    url.pathname = homeHref(u)
+    url.search = ''
+    return NextResponse.redirect(url)
+  }
+
+  // "Last seen" for the Admin tab — at most once every 5 minutes per person.
+  if (!u.last_seen_at || Date.now() - Date.parse(u.last_seen_at) > 5 * 60_000) await touchLastSeen(u.id)
+
+  return NextResponse.next()
 }
 
-// The matcher protects every page EXCEPT the ones below, which must stay reachable
-// without the cookie:
-//   • /login, /api/login      — you can't log in through a locked login page
-//   • /api/telegram           — Telegram's webhook (has its own secret-header guard)
-//   • /api/cron-daily         — the daily cron (has its own fail-closed Bearer guard)
-//   • /manifest.webmanifest   — the REAL PWA manifest (app/manifest.ts serves HERE);
-//     /manifest.json          — belt-and-braces extra so install never silently breaks
-//   • /icons/*, /favicon.ico, /_next/* — static assets the install/render needs
-//   • /apple-touch-icon*.png  — iPhones fetch this default path for the home-screen icon
-// A single missed exclusion here = a locked webhook on class day, so this list is tested.
+// Reachable WITHOUT logging in:
+//   • /login, /api/login, /api/logout   — you can't log in through a locked door
+//   • /setup, /api/setup                — the one-time set-password link
+//   • /api/telegram                     — Telegram's webhook (own secret-header guard)
+//   • /api/cron-daily                   — the daily cron (own Bearer guard)
+//   • /manifest.webmanifest, /manifest.json, /icons/*, /favicon.ico,
+//     /apple-touch-icon*, /_next/*      — what the home-screen install + pages need
+// A single missed exclusion here = a locked webhook, so keep this list tested.
 export const config = {
   matcher: [
-    '/((?!login|api/login|api/telegram|api/cron-daily|manifest\\.webmanifest|manifest\\.json|icons|_next|favicon\\.ico|apple-touch-icon).*)',
+    '/((?!login|api/login|api/logout|setup|api/setup|api/telegram|api/cron-daily|manifest\\.webmanifest|manifest\\.json|icons|_next|favicon\\.ico|apple-touch-icon).*)',
   ],
 }

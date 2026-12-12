@@ -4,6 +4,7 @@
 import { getRecords, todayISO } from '@/lib/records'
 import Empty from '@/app/_components/Empty'
 import Stat from '@/app/_components/Stat'
+import TaskCheck from './TaskCheck'
 
 export const dynamic = 'force-dynamic'
 
@@ -25,8 +26,8 @@ export default async function Tasks() {
 
   return (
     <>
-      <h1 className="ph">Tasks ✅</h1>
-      <p className="cap">Your ops to-dos, with overdue ones flagged.</p>
+      <h1 className="ph">Tasks</h1>
+      <p className="cap">Your to-dos and deliveries — tap the box to tick one off.</p>
 
       <div className="grid">
         <Stat label="Open" value={open} />
@@ -40,6 +41,7 @@ export default async function Tasks() {
         <table className="tbl">
           <thead>
             <tr>
+              <th style={{ width: 44 }}></th>
               <th>Task</th>
               <th>Due</th>
               <th>Status</th>
@@ -51,6 +53,7 @@ export default async function Tasks() {
               const status = (r.status || '').toLowerCase()
               return (
                 <tr key={r.id}>
+                  <td data-label="Done"><TaskCheck id={r.id} done={status === 'done'} /></td>
                   <td data-label="Task">{r.title}</td>
                   <td data-label="Due" style={od ? { color: 'var(--rust)' } : undefined}>
                     {r.due_date ?? '—'}
