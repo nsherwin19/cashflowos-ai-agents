@@ -285,3 +285,7 @@ code {
 
 /* ---- Two-row dashboard: money row lives in .grid; funnel above it ---- */
 .rowlabel { font-size: 13px; color: var(--ink-soft); font-weight: 600; margin: 0 0 10px; }
+
+/* Yuan logo in the sidebar + login card */
+.brand .logo-img { width: 30px; height: 30px; border-radius: 8px; object-fit: contain; background: #fff; }
+

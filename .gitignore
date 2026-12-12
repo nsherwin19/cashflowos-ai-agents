@@ -19,4 +19,4 @@ next-env.d.ts
 .vercel
 
 # my own business data - never upload
-my-business*.csv
+my-business*
