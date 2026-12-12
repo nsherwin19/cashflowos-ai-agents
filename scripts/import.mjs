@@ -244,6 +244,8 @@ rawRows.forEach((r, idx) => {
   for (const [k, v] of Object.entries(lower)) {
     if (CORE_COLS.has(k) || v === '' || v === undefined || v === null) continue
     // numbers-looking meta (views, potential) stored as numbers so the funnel can sum them
+    // …but never phone numbers, postcodes or addresses ("0123456789" must keep its leading 0)
+    if (/phone|mobile|tel|contact|whatsapp|postcode|zip|address/.test(k)) { meta[k] = String(v).trim(); continue }
     const n = Number(String(v).replace(/[,\s]/g, ''))
     meta[k] = (String(v).trim() !== '' && Number.isFinite(n) && /^\s*[\d,. ]+\s*$/.test(String(v))) ? n : v
   }
