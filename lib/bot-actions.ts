@@ -72,6 +72,32 @@ export const BOT_ACTION_TOOLS = [
     },
   },
   {
+    name: 'save_customer',
+    description:
+      'Save a customer to the master customer list (Customers tab): adds a NEW customer, or UPDATES an ' +
+      'existing one (matched by phone number or exact name) with any new phone / address / area / ' +
+      'postcode / notes. Reversible, so it just does it (🟢) and gives an /undo. Use when the owner ' +
+      'forwards or types customer details, e.g. "new customer: Mei Ling 012-3456789, 8 Jalan SS2/24 PJ", ' +
+      '"Jacey moved to 5 Jalan Ampang", "save this order: Ali, 019-..., deliver to ...". Pull out only ' +
+      'the customer fields; ignore the order items. If it returns "possible_match", ask the owner ' +
+      'whether it is one of those customers (then call again with customer_id) or a new person (call ' +
+      'again with create_new: true).',
+    input_schema: {
+      type: 'object' as const,
+      properties: {
+        name: { type: 'string', description: 'Customer name as the owner wrote it. May be left out when only a phone number identifies an existing customer.' },
+        phone: { type: 'string', description: 'Phone number exactly as given, e.g. 012-345 6789.' },
+        address: { type: 'string', description: 'Full delivery address as given (include area + postcode if given).' },
+        area: { type: 'string', description: 'Optional area / town, e.g. Sierramas, Subang.' },
+        postcode: { type: 'string', description: 'Optional 5-digit postcode.' },
+        notes: { type: 'string', description: 'Optional note about the customer (preferences, who referred them).' },
+        customer_id: { type: 'number', description: 'Only when the owner confirmed which existing customer to update.' },
+        create_new: { type: 'boolean', description: 'Only when the owner confirmed this is a NEW person despite a similar name.' },
+      },
+      required: [],
+    },
+  },
+  {
     name: 'log_cash_in',
     description:
       'Record money coming IN / an invoice raised. Because it changes the money picture it always ' +
@@ -211,6 +237,80 @@ export async function runBotAction(name: string, input: any, ctx: BotActionCtx):
         status: 'added', zone: 'green', record_id: done.row.id, lead: nm,
         value: Number.isFinite(value) ? rm(value) : null, stage: input?.stage || 'new',
         undo: `/undo-${done.row.id}`, tell_user: 'Added the lead (autopilot). Offer the /undo id.',
+      })
+    }
+
+    // ---- 🟢 save_customer — add or update the customer book → autopilot (undoable). ----
+    if (name === 'save_customer') {
+      const nm = String(input?.name || '').trim()
+      if (!nm && !String(input?.phone || '').trim() && input?.customer_id == null) {
+        return JSON.stringify({ status: 'error', message: 'I need the customer\'s name or phone number.' })
+      }
+      const clean = (v: unknown) => String(v ?? '').trim()
+      const fields: Record<string, string> = {}
+      for (const k of ['phone', 'address', 'area', 'postcode'] as const) if (clean(input?.[k])) fields[k] = clean(input[k])
+      const notes = clean(input?.notes)
+
+      const customers = rows.filter(r => r.category === 'customer' && (r.status || '') !== 'archived')
+      const digits = (s: unknown) => String(s ?? '').replace(/\D/g, '').replace(/^60/, '0')
+      const lc = nm.toLowerCase()
+
+      let target: Rec | undefined
+      if (input?.customer_id != null) {
+        target = customers.find(r => r.id === Number(input.customer_id))
+        if (!target) return JSON.stringify({ status: 'not_found', message: `No customer #${input.customer_id}.` })
+      } else if (!input?.create_new) {
+        const ph = digits(fields.phone)
+        if (ph.length >= 9) target = customers.find(r => digits(r.meta?.phone) === ph)
+        if (!target && lc) target = customers.find(r => r.title.toLowerCase().trim() === lc)
+        if (!target && !lc) {
+          return JSON.stringify({ status: 'not_found', message: `No saved customer has phone ${fields.phone}. Ask the owner for the customer's name so I can add them.` })
+        }
+        if (!target) {
+          const close = customers.filter(r => {
+            const t = r.title.toLowerCase()
+            return t.includes(lc) || lc.includes(t.split(' (')[0].trim())
+          })
+          if (close.length) {
+            return JSON.stringify({
+              status: 'possible_match',
+              message: 'Similar customer(s) already saved — ask the owner: update one of these, or add as new?',
+              candidates: close.slice(0, 5).map(r => ({ customer_id: r.id, name: r.title, phone: r.meta?.phone || null, address: r.meta?.address || null })),
+            })
+          }
+        }
+      }
+
+      if (target) {
+        const changed = Object.entries(fields).filter(([k, v]) => String(target!.meta?.[k] ?? '') !== v)
+        if (!changed.length && (!notes || notes === target.notes)) {
+          return JSON.stringify({ status: 'noop', customer: target.title, message: 'Already saved with these exact details — nothing changed.', phone: target.meta?.phone || null, address: target.meta?.address || null })
+        }
+        const done = await runAutopilot('save-customer', {
+          op: 'update', record_id: target.id,
+          meta_patch: Object.fromEntries(changed),
+          notes: notes || undefined,
+          idempotencyKey: randomUUID(),
+        })
+        if (!done) return JSON.stringify({ status: 'error', message: 'Could not update the customer — try again.' })
+        return JSON.stringify({
+          status: 'updated', zone: 'green', customer: target.title,
+          changed: Object.fromEntries(changed.map(([k, v]) => [k, { from: target!.meta?.[k] ?? null, to: v }])),
+          undo: `/undo-${done.row.id}`,
+          tell_user: 'Updated the existing customer (autopilot). Say what changed and offer the /undo id.',
+        })
+      }
+
+      const done = await runAutopilot('save-customer', {
+        op: 'insert', title: nm, notes: notes || undefined,
+        meta: { ...fields, customer: nm },
+        idempotencyKey: randomUUID(),
+      })
+      if (!done) return JSON.stringify({ status: 'error', message: 'Could not add the customer — try again.' })
+      return JSON.stringify({
+        status: 'added', zone: 'green', customer: nm, ...fields,
+        undo: `/undo-${done.row.id}`,
+        tell_user: 'Added a new customer to the Customers tab (autopilot). Offer the /undo id.',
       })
     }
 

@@ -39,6 +39,12 @@ export const AGENTS: AgentMeta[] = [
     emoji: '🤖',
     autonomyNote: 'Read-only Q&A over your numbers on Telegram. Answers only — never acts on money.',
   },
+  {
+    key: 'save-customer',
+    label: 'Customer Book Keeper',
+    emoji: '📇',
+    autonomyNote: '🟢 Send a customer\'s name, phone or address on Telegram → adds or updates your Customers list, with /undo.',
+  },
   // ---- Gallery placeholders (fill from agents/gallery/*.md; all DRAFT-only) ----
   {
     key: 'overdue-invoice',
@@ -240,6 +246,59 @@ async function writeRecord(agentKey: string, payload: any): Promise<any> {
   return result
 }
 
+// ---- saveCustomer: the customer book (add or update) -----------------------
+// Called by the bot's save_customer tool on the 🟢 autopilot path (once-only via the
+// CAS). Two shapes:
+//   • op:'insert' → a new category='customer' row; result has record_id, so /undo
+//     soft-archives it (status → 'archived'; nothing is deleted).
+//   • op:'update' → merges ONLY the changed contact fields into meta, and stores the
+//     previous meta/notes in the result so /undo can restore them exactly.
+async function saveCustomer(payload: any): Promise<any> {
+  if (!supabaseConfigured) throw new Error('Supabase not configured — cannot save this yet.')
+  const op = String(payload?.op || 'insert')
+
+  if (op === 'update') {
+    const id = Number(payload?.record_id)
+    const { data: cur, error: curErr } = await supabase.from('records').select('*').eq('id', id)
+    if (curErr) throw new Error(`could not read customer #${id}: ${curErr.message}`)
+    const row = cur?.[0]
+    if (!row || row.category !== 'customer') throw new Error(`no customer #${id} to update`)
+    const previous_meta = row.meta || {}
+    const patch: Record<string, any> = { meta: { ...previous_meta, ...(payload?.meta_patch || {}) } }
+    if (payload?.notes) patch.notes = String(payload.notes)
+    const { error } = await supabase.from('records').update(patch).eq('id', id)
+    if (error) throw new Error(`could not update the customer: ${error.message}`)
+    const result = {
+      kind: 'customer_updated',
+      customer_id: id,               // deliberately NOT record_id — undo restores, never archives
+      title: row.title,
+      changed: payload?.meta_patch || {},
+      previous_meta,
+      previous_notes: row.notes ?? null,
+    }
+    await logRun('save-customer', 'ok', { kind: result.kind, customer_id: id, title: row.title, changed: result.changed })
+    return result
+  }
+
+  const title = String(payload?.title || '').trim() || 'Unnamed customer'
+  const { data, error } = await supabase
+    .from('records')
+    .insert({
+      title,
+      status: 'active',
+      amount: 0,
+      category: 'customer',
+      notes: payload?.notes || null,
+      meta: { ...(payload?.meta || {}), source: 'jarvis' },
+    })
+    .select()
+  if (error) throw new Error(`could not add the customer: ${error.message}`)
+  const recordId = data?.[0]?.id ?? null
+  const result = { kind: 'record_created', record_id: recordId, title, category: 'customer', amount: 0 }
+  await logRun('save-customer', 'ok', result)
+  return result
+}
+
 // ---- draftOnly: the gallery agents ----------------------------------------
 // Produces a DRAFT the human reads and sends. There is deliberately no send here —
 // customer-facing messages are 🔴 NEVER-zone. Returns the draft; logs the run.
@@ -267,6 +326,8 @@ export const EXECUTORS: Record<string, Executor> = {
   'log-cash-in': (p) => writeRecord('log-cash-in', p),
   'mark-paid': (p) => writeRecord('mark-paid', p),
   'lead-status': (p) => writeRecord('lead-status', p),
+  // 🟢 The customer book — add or update a customer from Telegram (undoable).
+  'save-customer': (p) => saveCustomer(p),
   // The gallery agents — all DRAFT-only (a human sends).
   'overdue-invoice': (p) => draftOnly('overdue-invoice', p),
   'cold-lead': (p) => draftOnly('cold-lead', p),

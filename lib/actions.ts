@@ -150,7 +150,7 @@ export function summarizeResult(result: any): string {
   }
   // V2 — the Jarvis action tools (writeRecord).
   if (result.kind === 'record_created') {
-    const noun = result.category === 'task' ? 'task' : result.category === 'lead' ? 'lead' : result.category === 'cash_in' ? 'income' : 'record'
+    const noun = result.category === 'task' ? 'task' : result.category === 'lead' ? 'lead' : result.category === 'cash_in' ? 'income' : result.category === 'customer' ? 'customer' : 'record'
     return `✅ Added ${noun}: ${result.title}${result.record_id ? ` (#${result.record_id})` : ''}`
   }
   if (result.kind === 'record_updated') {
@@ -311,6 +311,19 @@ export async function undoAction(
   if (!executedAt || Date.now() - executedAt > 24 * 3600_000) {
     return { ok: false, message: `Too late to undo #${actionId} — the 24-hour window has passed.` }
   }
+  // Customer UPDATE → restore the exact previous details (no reversal row needed).
+  if ((action.result as any)?.kind === 'customer_updated') {
+    const r = action.result as any
+    const { error: rErr } = await supabase
+      .from('records')
+      .update({ meta: r.previous_meta || {}, notes: r.previous_notes ?? null })
+      .eq('id', r.customer_id)
+    if (rErr) return { ok: false, message: 'Could not restore the old details — try again.' }
+    await supabase.from('agent_actions').update({ result: { ...r, undone: true, undone_at: nowISO() } }).eq('id', actionId)
+    await logRun(action.agent_key, 'undone', { action_id: actionId, restored_customer: r.customer_id })
+    return { ok: true, message: `↩️ Restored ${r.title}'s previous details. Nothing was deleted.` }
+  }
+
   const recordId = (action.result as any)?.record_id
   if (!recordId) {
     return { ok: false, message: `Nothing to reverse for #${actionId} (no record was created).` }
@@ -320,6 +333,18 @@ export async function undoAction(
   const { data: origRows } = await supabase.from('records').select('*').eq('id', recordId)
   const orig = origRows?.[0]
   if (!orig) return { ok: false, message: `The original record for #${actionId} is gone — nothing to reverse.` }
+
+  // A customer has no money to net out — soft-archive it instead (hidden, not deleted).
+  if (orig.category === 'customer') {
+    const { error: aErr } = await supabase
+      .from('records')
+      .update({ status: 'archived', meta: { ...(orig.meta || {}), archived_by_undo: actionId } })
+      .eq('id', orig.id)
+    if (aErr) return { ok: false, message: 'Could not undo that customer — try again.' }
+    await supabase.from('agent_actions').update({ result: { ...(action.result || {}), undone: true, undone_at: nowISO() } }).eq('id', actionId)
+    await logRun(action.agent_key, 'undone', { action_id: actionId, archived_customer: orig.id })
+    return { ok: true, message: `↩️ Removed ${orig.title} from your customer list (archived, not deleted).` }
+  }
 
   // 1) Post the reversal (a negative mirror so the totals net to zero).
   const { data: revRows, error: revErr } = await supabase

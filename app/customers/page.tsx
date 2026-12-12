@@ -26,7 +26,7 @@ function waNumber(phone: string): string {
 
 export default async function Customers() {
   const rows = await getRecords()
-  const customers = rows.filter(r => r.category === 'customer')
+  const customers = rows.filter(r => r.category === 'customer' && (r.status || '') !== 'archived')
 
   // Owing customers first (they need a nudge), then A→Z so names are easy to find.
   customers.sort((a, b) => owes(b) - owes(a) || a.title.localeCompare(b.title))

@@ -337,7 +337,8 @@ async function runAgentNow(
 // off, instead of inventing an answer.
 // ============================================================
 async function answerWithTools(chatId: number, text: string, apiKey: string): Promise<string> {
-  const rows = await getRecords()
+  // Archived rows (e.g. a customer removed with /undo) are hidden from every bot tool.
+  const rows = (await getRecords()).filter(r => (r.status || '') !== 'archived')
   const recent = await loadTurns(chatId)
 
   const system =
@@ -350,7 +351,16 @@ async function answerWithTools(chatId: number, text: string, apiKey: string): Pr
     `draft_followup; or find an invoice → mark_invoice_paid). Keep replies short. Telegram formatting: ` +
     `<b>,<i>,<code> only.\n` +
     `GROUNDING: always base money/pipeline answers on a tool result — never guess a number.\n` +
-    `ACTING — the autonomy dial: for add_task / add_lead / a small log_expense the tool runs it ` +
+    `CUSTOMERS: when the owner sends a customer's name with a phone number and/or delivery address ` +
+    `(a new order, a forwarded message, "save customer…", "X moved to…"), call save_customer — it ` +
+    `adds them or updates the existing entry in the master list. Call it even when only ONE detail is ` +
+    `given (just a new phone, or just an address) — never ask for the missing fields first; the tool ` +
+    `finds the existing customer and tells you if it needs a choice. To look up a saved address or phone, ` +
+    `use search_records with category customer.\n` +
+    `HONESTY: never say anything was saved, added, updated or filed unless an ACTION tool you called ` +
+    `in THIS message returned status added / updated / filed — and only quote the /undo id that tool ` +
+    `returned. Never reuse or invent an /undo id from earlier in the conversation.\n` +
+    `ACTING — the autonomy dial: for add_task / add_lead / save_customer / a small log_expense the tool runs it ` +
     `immediately; tell the owner it's done and include the exact /undo-<id> the tool returned. For ` +
     `log_cash_in / mark_invoice_paid / update_lead_status / a big log_expense the tool only PROPOSES ` +
     `and sends Approve/Reject buttons — tell the owner to tap ✅ above; do NOT claim it's done. If a ` +
@@ -364,6 +374,7 @@ async function answerWithTools(chatId: number, text: string, apiKey: string): Pr
     (recent ? `Recent conversation:\n${recent}` : '')
 
   const messages: Anthropic.MessageParam[] = [{ role: 'user', content: text }]
+  const realUndoIds = new Set<string>()
   let answer = 'Sorry, I hit a snag. Check your ANTHROPIC_API_KEY has credit, then try again.'
 
   try {
@@ -412,6 +423,8 @@ async function answerWithTools(chatId: number, text: string, apiKey: string): Pr
           const out = ACTION_TOOL_NAMES.has(t.name)
             ? await runBotAction(t.name, t.input, { chatId, thresholdRM: threshold(), rows })
             : runBotTool(t.name, t.input, rows)
+          console.log(`[CFO] tool ${t.name} ${JSON.stringify(t.input)} → ${out.slice(0, 300)}`)
+          for (const mm of out.matchAll(/\/undo-(\d+)/g)) realUndoIds.add(mm[1])
           return {
             type: 'tool_result' as const,
             tool_use_id: t.id,
@@ -423,6 +436,14 @@ async function answerWithTools(chatId: number, text: string, apiKey: string): Pr
     }
   } catch (e) {
     console.error('[CFO] Jarvis tool loop error:', e)
+  }
+  // Guard against a made-up confirmation: an /undo id the reply quotes must have come
+  // from an action tool that actually ran in THIS message. Otherwise nothing was saved.
+  const quoted = [...answer.matchAll(/\/undo-(\d+)/g)].map(mm => mm[1])
+  if (quoted.some(id => !realUndoIds.has(id))) {
+    console.warn('[CFO] reply quoted an /undo id no tool returned — replacing it', quoted, [...realUndoIds])
+    answer = '⚠️ I didn\'t actually save anything for that message. Please send it again with the details ' +
+      '(e.g. "save customer: name, phone, address").'
   }
   return answer
 }
