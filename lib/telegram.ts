@@ -145,3 +145,40 @@ export async function editMessageReplyMarkup(
     }),
   }).catch(e => console.error('[CFO] editMessageReplyMarkup failed:', e))
 }
+
+// Send an HTML message (optionally with buttons) and REPORT whether Telegram
+// accepted it — the morning brief needs to know so brief_log.ok is honest.
+// Link previews are off so wa.me links don't expand into big cards.
+export async function sendHtml(
+  chatId: string | number,
+  text: string,
+  inlineKeyboard?: InlineKeyboard,
+): Promise<boolean> {
+  const url = api('sendMessage')
+  if (!url) {
+    console.warn('[CFO] TELEGRAM_BOT_TOKEN not set yet — skipping sendHtml.')
+    return false
+  }
+  try {
+    const res = await fetch(url, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        chat_id: chatId,
+        text,
+        parse_mode: 'HTML',
+        link_preview_options: { is_disabled: true },
+        ...(inlineKeyboard && inlineKeyboard.length ? { reply_markup: { inline_keyboard: inlineKeyboard } } : {}),
+      }),
+    })
+    const body = await res.json().catch(() => ({}))
+    if (!res.ok || !body.ok) {
+      console.error('[CFO] Telegram sendHtml failed:', body.description || res.status)
+      return false
+    }
+    return true
+  } catch (e) {
+    console.error('[CFO] Telegram sendHtml threw:', e)
+    return false
+  }
+}

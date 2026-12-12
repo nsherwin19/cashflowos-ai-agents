@@ -3,6 +3,10 @@ import { randomUUID } from 'crypto'
 import type { Rec } from './records'
 import { rm } from './records'
 import { runAutopilot, proposeAndNotify } from './actions'
+import { draftLead, createLead, leadButtons, mytToday } from './leads'
+import { sendWithButtons } from './telegram'
+
+const esc = (s: string) => s.replace(/[&<>]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;' }[c]!))
 
 // 🔒 Don't edit — this keeps your robot safe.
 // The Jarvis bot's WRITE hands (V2). Where lib/bot-tools.ts only READS, these
@@ -54,8 +58,9 @@ export const BOT_ACTION_TOOLS = [
   {
     name: 'add_lead',
     description:
-      'Add a new lead to the pipeline. Reversible, so it just does it (🟢) with an /undo. ' +
-      'Use for "add lead Angela, RM8000, ig", "new lead: Koperasi ABC".',
+      'Add a new lead / follow-up to the pipeline. Reversible, so it just does it (🟢) with an /undo, and sends ' +
+      '[✅ Done] [⏰ Tomorrow] [🗓 Next week] buttons; it also appears in the 8am brief on its follow-up date. ' +
+      'Use for "add lead Angela, RM8000, ig", "new lead: Koperasi ABC", "follow up with Mei Ling 012-3456789 next week about Royale".',
     input_schema: {
       type: 'object' as const,
       properties: {
@@ -67,6 +72,9 @@ export const BOT_ACTION_TOOLS = [
           description: 'Optional starting stage. Default new.',
         },
         source: { type: 'string', description: 'Optional where it came from (ig, referral, ad).' },
+        phone: { type: 'string', description: 'Optional phone number exactly as given.' },
+        note: { type: 'string', description: 'Optional what it is about, e.g. "wants 2 Royale boxes for CNY".' },
+        follow_up: { type: 'string', description: 'Optional YYYY-MM-DD follow-up date. Default tomorrow (Malaysia time).' },
       },
       required: ['name'],
     },
@@ -220,23 +228,29 @@ export async function runBotAction(name: string, input: any, ctx: BotActionCtx):
       })
     }
 
-    // ---- 🟢 add_lead — reversible → autopilot. ----
+    // ---- 🟢 add_lead — reversible → autopilot, with follow-up buttons. ----
     if (name === 'add_lead') {
       const nm = String(input?.name || '').trim()
       if (!nm) return JSON.stringify({ status: 'error', message: 'What is the lead name?' })
       const value = Number(input?.value)
-      const done = await runAutopilot('add-lead', {
-        op: 'insert', category: 'lead', title: nm,
-        amount: Number.isFinite(value) ? value : 0,
-        status: input?.stage || 'new',
-        meta: { customer: nm, source: input?.source || undefined },
-        idempotencyKey: randomUUID(),
+      const note = String(input?.note || '').trim()
+      const d = draftLead(note ? `${nm} — ${note}` : nm, rows.filter(r => r.category === 'customer'), mytToday(), {
+        name: nm, phone: input?.phone ? String(input.phone) : undefined, follow_up: input?.follow_up,
       })
-      if (!done) return JSON.stringify({ status: 'noop', message: 'Already added.' })
+      if (!d) return JSON.stringify({ status: 'error', message: 'What is the lead name?' })
+      const saved = await createLead(d, {
+        amount: Number.isFinite(value) && value > 0 ? value : 0,
+        status: input?.stage && input.stage !== 'new' ? String(input.stage) : 'open',
+        source: input?.source ? String(input.source) : 'telegram',
+      })
+      if (!saved) return JSON.stringify({ status: 'noop', message: 'Already added.' })
+      await sendWithButtons(chatId, `🎯 <b>${esc(d.customer)}</b> — follow up ${d.follow_up}`, [leadButtons(saved.recordId)])
       return JSON.stringify({
-        status: 'added', zone: 'green', record_id: done.row.id, lead: nm,
-        value: Number.isFinite(value) ? rm(value) : null, stage: input?.stage || 'new',
-        undo: `/undo-${done.row.id}`, tell_user: 'Added the lead (autopilot). Offer the /undo id.',
+        status: 'added', zone: 'green', record_id: saved.recordId, lead: d.customer,
+        value: Number.isFinite(value) && value > 0 ? rm(value) : null, follow_up: d.follow_up,
+        matched_saved_customer: !!d.customer_id,
+        undo: `/undo-${saved.undoId}`,
+        tell_user: 'Added the lead (autopilot); Done/Tomorrow/Next week buttons were sent. Offer the /undo id.',
       })
     }
 

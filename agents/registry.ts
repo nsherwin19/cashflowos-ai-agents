@@ -236,7 +236,7 @@ async function writeRecord(agentKey: string, payload: any): Promise<any> {
       category,
       due_date: payload?.due_date || null,
       notes: payload?.note || 'Added via Jarvis 🤖',
-      meta: { ...(payload?.meta || {}), source: 'jarvis' },
+      meta: { source: 'jarvis', ...(payload?.meta || {}) }, // a caller may say where it came from (e.g. 'telegram')
     })
     .select()
   if (error) throw new Error(`could not add the ${category}: ${error.message}`)

@@ -6,6 +6,8 @@ import { revalidatePath } from 'next/cache'
 import { supabase } from '@/lib/supabase'
 import { requireOwner, logActivity, newSetupToken, baseUrl, USERNAME_RE, Forbidden, type AppUser } from '@/lib/users'
 import { tweaksFromChecked, GRANTABLE } from '@/lib/perms'
+import { sendWithButtons } from '@/lib/telegram'
+import { loadBriefData, sendBrief, ownerChatId, esc } from '@/lib/brief'
 
 export type AdminResult = { ok: boolean; message: string; link?: string }
 
@@ -46,6 +48,14 @@ export async function createPerson(input: { display_name: string; username: stri
     if (error || !data) return { ok: false, message: 'Could not create the account.' }
 
     const link = await issueLink(data.id)
+    // Ask the owner on Telegram whether this person should get the 8am brief.
+    const owner = ownerChatId()
+    if (owner) {
+      await sendWithButtons(owner, `👋 You added <b>${esc(display_name)}</b>. Send the 8am brief to ${esc(display_name)} too?\n<i>(Team members get deliveries + leads only — no money.)</i>`, [[
+        { text: 'Yes', callback_data: `bri:y:${data.id}` },
+        { text: 'No', callback_data: `bri:n:${data.id}` },
+      ]]).catch(() => null)
+    }
     await logActivity(me, 'user.create', `Added ${display_name} (${username}) as ${role === 'owner' ? 'Owner' : 'Staff'}`, { user_id: data.id })
     revalidatePath('/admin')
     return { ok: true, message: `${display_name} added. Send them this link to choose their password (valid 72 hours):`, link }
@@ -105,5 +115,42 @@ export async function newPasswordLink(id: number): Promise<AdminResult> {
     await logActivity(me, 'user.reset_link', `Sent a new set-password link to ${u.display_name}`, { user_id: id })
     revalidatePath('/admin')
     return { ok: true, message: `New link for ${u.display_name} (valid 72 hours). Their current password keeps working until they use it:`, link }
+  } catch (e) { return fail(e) }
+}
+
+// 8am brief: per-person switch + the Telegram ID it is sent to (their numeric user
+// id = their private chat id with the bot, once they've pressed Start).
+export async function setBriefPrefs(id: number, input: { opt_in: boolean; telegram_user_id: string }): Promise<AdminResult> {
+  try {
+    const me = await requireOwner()
+    const u = await getUser(id)
+    if (!u) return { ok: false, message: 'That person no longer exists.' }
+    const raw = input.telegram_user_id.trim()
+    if (raw && !/^\d{5,15}$/.test(raw)) return { ok: false, message: 'Telegram ID is the number @userinfobot shows (digits only).' }
+    if (input.opt_in && !raw) return { ok: false, message: 'Add their Telegram ID first, so the brief can reach them.' }
+    const { error } = await supabase.from('app_users')
+      .update({ brief_opt_in: input.opt_in, telegram_user_id: raw ? Number(raw) : null }).eq('id', id)
+    if (error) return { ok: false, message: 'Could not save — has supabase/brief.sql been run?' }
+    await logActivity(me, 'user.brief', `${input.opt_in ? 'Turned on' : 'Turned off'} the 8am brief for ${u.display_name}`, { user_id: id })
+    revalidatePath('/admin')
+    return { ok: true, message: input.opt_in ? `${u.display_name} will get the 8am brief (deliveries + leads). They must have pressed Start on the bot.` : `${u.display_name} won't get the 8am brief.` }
+  } catch (e) { return fail(e) }
+}
+
+// "Send test brief now" — builds today's brief and sends it to the owner only,
+// marked 🧪 TEST. Doesn't touch brief_log (the real 8am still goes), doesn't log
+// suggestions, and doesn't run the agent sweep. No CRON_SECRET involved.
+export async function sendTestBrief(): Promise<AdminResult> {
+  try {
+    const me = await requireOwner()
+    if (me.role !== 'owner') return { ok: false, message: 'Owner only.' }
+    const chat = ownerChatId()
+    if (!chat) return { ok: false, message: 'OWNER_CHAT_ID is not set.' }
+    const data = await loadBriefData()
+    const res = await sendBrief(data, [{ chatId: chat, audience: 'owner', name: 'Yuan' }], { test: true })
+    await logActivity(me, 'brief.test', 'Sent a test 8am brief to the owner')
+    return res.delivered.length
+      ? { ok: true, message: 'Sent 🧪 — check Telegram.' }
+      : { ok: false, message: 'Telegram did not accept it — check the bot token / OWNER_CHAT_ID.' }
   } catch (e) { return fail(e) }
 }

@@ -334,8 +334,9 @@ export async function undoAction(
   const orig = origRows?.[0]
   if (!orig) return { ok: false, message: `The original record for #${actionId} is gone — nothing to reverse.` }
 
-  // A customer has no money to net out — soft-archive it instead (hidden, not deleted).
-  if (orig.category === 'customer') {
+  // A customer (or a follow-up lead) has no money to net out — soft-archive it
+  // instead (hidden, not deleted), so it also drops out of the 8am brief.
+  if (orig.category === 'customer' || (orig.category === 'lead' && !Number(orig.amount))) {
     const { error: aErr } = await supabase
       .from('records')
       .update({ status: 'archived', meta: { ...(orig.meta || {}), archived_by_undo: actionId } })
@@ -343,7 +344,7 @@ export async function undoAction(
     if (aErr) return { ok: false, message: 'Could not undo that customer — try again.' }
     await supabase.from('agent_actions').update({ result: { ...(action.result || {}), undone: true, undone_at: nowISO() } }).eq('id', actionId)
     await logRun(action.agent_key, 'undone', { action_id: actionId, archived_customer: orig.id })
-    return { ok: true, message: `↩️ Removed ${orig.title} from your customer list (archived, not deleted).` }
+    return { ok: true, message: `↩️ Removed ${orig.title} from your ${orig.category === 'lead' ? 'leads' : 'customer list'} (archived, not deleted).` }
   }
 
   // 1) Post the reversal (a negative mirror so the totals net to zero).

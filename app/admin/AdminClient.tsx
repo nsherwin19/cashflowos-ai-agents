@@ -1,6 +1,6 @@
 'use client'
 import { useState, useTransition } from 'react'
-import { createPerson, updateAccess, setActive, newPasswordLink, type AdminResult } from './actions'
+import { createPerson, updateAccess, setActive, newPasswordLink, setBriefPrefs, sendTestBrief, type AdminResult } from './actions'
 
 export type PersonView = {
   id: number
@@ -13,6 +13,8 @@ export type PersonView = {
   summary: string
   status: 'active' | 'invited' | 'off'
   lastSeen: string
+  briefOptIn: boolean
+  telegramId: string
 }
 type G = { key: string; label: string }
 
@@ -179,6 +181,7 @@ export function PersonCard({ p, grantable }: { p: PersonView; grantable: G[] }) 
             <a className="btn sm ghost" href={`/admin?who=${p.id}`}>Their changes</a>
           </div>
           {result ? <LinkBox r={result} name={p.display_name} /> : null}
+          {!p.isMe && p.active ? <BriefPrefs p={p} /> : null}
         </>
       ) : (
         <form onSubmit={e => { e.preventDefault(); run(() => updateAccess(p.id, { display_name: name, role, checked }), true) }}>
@@ -204,6 +207,51 @@ export function PersonCard({ p, grantable }: { p: PersonView; grantable: G[] }) 
           </div>
         </form>
       )}
+    </div>
+  )
+}
+
+// The per-person "gets the 8am brief" switch + the Telegram ID it goes to.
+function BriefPrefs({ p }: { p: PersonView }) {
+  const [on, setOn] = useState(p.briefOptIn)
+  const [tg, setTg] = useState(p.telegramId)
+  const [result, setResult] = useState<AdminResult | null>(null)
+  const [pending, start] = useTransition()
+  const dirty = on !== p.briefOptIn || tg !== p.telegramId
+  return (
+    <div style={{ marginTop: 10 }}>
+      <div className="btnrow wrap" style={{ alignItems: 'center' }}>
+        <label className="chk">
+          <input type="checkbox" checked={on} onChange={e => setOn(e.target.checked)} />
+          <span>☀️ Gets the 8am brief (deliveries + leads)</span>
+        </label>
+        <input
+          className="login-input"
+          style={{ maxWidth: 170 }}
+          inputMode="numeric"
+          placeholder="Telegram ID (digits)"
+          value={tg}
+          onChange={e => setTg(e.target.value.replace(/\D/g, ''))}
+        />
+        <button className="btn sm" disabled={pending || !dirty} onClick={() => start(async () => setResult(await setBriefPrefs(p.id, { opt_in: on, telegram_user_id: tg })))}>
+          {pending ? 'Saving…' : 'Save'}
+        </button>
+      </div>
+      {result ? <p className={result.ok ? 'note ok' : 'note err'}>{result.message}</p> : null}
+    </div>
+  )
+}
+
+// Owner-only: send today's brief to yourself right now, marked 🧪 TEST.
+export function TestBriefButton() {
+  const [result, setResult] = useState<AdminResult | null>(null)
+  const [pending, start] = useTransition()
+  return (
+    <div style={{ margin: '0 0 14px' }}>
+      <button className="btn" disabled={pending} onClick={() => start(async () => setResult(await sendTestBrief()))}>
+        {pending ? 'Sending…' : '🧪 Send test brief now'}
+      </button>
+      {result ? <p className={result.ok ? 'note ok' : 'note err'}>{result.message}</p> : null}
     </div>
   )
 }

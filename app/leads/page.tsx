@@ -9,7 +9,7 @@ export const dynamic = 'force-dynamic'
 // so the numbers here match the Dashboard funnel exactly (getFunnel groups
 // new+contacted together as "Leads"). Per card: potential RM + next follow-up.
 const COLUMNS: { key: string; label: string; statuses: string[] }[] = [
-  { key: 'new', label: 'New', statuses: ['new', 'contacted'] },
+  { key: 'new', label: 'New', statuses: ['new', 'contacted', 'open'] },
   { key: 'appointment', label: 'Appointment', statuses: ['appointment'] },
   { key: 'closed', label: 'Closed', statuses: ['closed'] },
   { key: 'nurture', label: 'Nurture', statuses: ['nurture'] },

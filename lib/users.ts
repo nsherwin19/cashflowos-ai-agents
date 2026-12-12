@@ -23,6 +23,7 @@ export type AppUser = {
   password_hash: string | null
   setup_expires_at: string | null
   telegram_user_id: number | null
+  brief_opt_in?: boolean           // supabase/brief.sql — gets the 8am brief
   last_seen_at: string | null
   created_at: string
 }

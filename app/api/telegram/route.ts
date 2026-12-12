@@ -21,6 +21,7 @@ import { BOT_ACTION_TOOLS, ACTION_TOOL_NAMES, runBotAction } from '@/lib/bot-act
 import { SCHEDULED } from '@/agents/registry'
 import { jarvisIdentity, jarvisName } from '@/jarvis/config'
 import { logRun } from '@/lib/runs'
+import { draftLead, createLead, leadButtons, applyLeadButton } from '@/lib/leads'
 
 // 🔒 Don't edit — this keeps your robot safe.
 // The Telegram brain + hands. This ONE webhook does three jobs:
@@ -75,6 +76,8 @@ const HELP_CARD =
   `🚨 <b>Triage</b> — "what needs my attention today?"\n\n` +
   `I can also <b>DO</b> things — "log RM45 Grab", "add task chase supplier Friday", ` +
   `"add lead Angela 8000", "mark ABC invoice paid", "move Koochester to appointment".\n` +
+  `🎯 <b>Follow-ups</b> — start with <code>lead:</code>, e.g. "lead: Mei Ling 012-345 6789 wants 2 Royale, next week". ` +
+  `It shows up in your 8am brief with ✅ / ⏰ / 🗓 buttons.\n` +
   `Small stuff I just do (reply <code>/undo-&lt;id&gt;</code> to reverse). Money stuff I propose ` +
   `and YOU tap ✅ Approve. I never message your customers.`
 
@@ -176,6 +179,57 @@ async function handleCallback(cb: any): Promise<Response> {
     return Response.json({ ok: true })
   }
 
+  // Follow-up lead buttons (in the "lead:" reply and the 8am brief):
+  // ld:done:<recordId> · ld:tmr:<recordId> · ld:wk:<recordId>
+  if (data.startsWith('ld:')) {
+    const [, what, idS] = data.split(':')
+    const leadId = Number(idS)
+    const res = await applyLeadButton(what, leadId, `telegram:${fromId}`)
+    await answerCallbackQuery(cbId, res.toast)
+    // Take just THIS lead's buttons off the message (other leads in the brief keep theirs).
+    if (chatId && messageId && Number.isFinite(leadId)) {
+      const rows: any[][] = cb.message?.reply_markup?.inline_keyboard ?? []
+      const keep = rows.filter(r => !r.some((b: any) => new RegExp(`^ld:\\w+:${leadId}$`).test(String(b?.callback_data || ''))))
+      await editMessageReplyMarkup(chatId, messageId, keep.length ? keep : undefined)
+    }
+    if (chatId && res.reply) await sendMessage(chatId, esc(res.reply))
+    return Response.json({ ok: true })
+  }
+
+  // "Send the 8am brief to <name> too?" (asked when the owner adds a person in Admin).
+  // bri:y:<appUserId> / bri:n:<appUserId> — owner only.
+  if (data.startsWith('bri:')) {
+    const [, yn, idS] = data.split(':')
+    const uid = Number(idS)
+    if (!isOwner(fromId) || !Number.isFinite(uid) || (yn !== 'y' && yn !== 'n')) {
+      await answerCallbackQuery(cbId, isOwner(fromId) ? 'Unknown button.' : 'Only the owner can change this.')
+      return Response.json({ ok: true })
+    }
+    const { data: u, error } = await supabase
+      .from('app_users').update({ brief_opt_in: yn === 'y' }).eq('id', uid)
+      .select('display_name, telegram_user_id').maybeSingle()
+    if (chatId && messageId) await editMessageReplyMarkup(chatId, messageId)
+    if (error || !u) {
+      await answerCallbackQuery(cbId, 'Could not save.')
+      if (chatId) await sendMessage(chatId, '⚠️ Could not save that — has <code>supabase/brief.sql</code> been run? You can also switch it in Admin.')
+      return Response.json({ ok: true })
+    }
+    await answerCallbackQuery(cbId, yn === 'y' ? 'Added ✅' : 'OK')
+    await supabase.from('activity_log').insert({
+      username: 'telegram', action: 'user.brief', summary: `${yn === 'y' ? 'Turned on' : 'Left off'} the 8am brief for ${u.display_name}`,
+      detail: { user_id: uid, by: fromId },
+    })
+    if (chatId) {
+      await sendMessage(chatId, yn === 'n'
+        ? `👍 ${esc(u.display_name)} won't get the 8am brief. You can change it in Admin any time.`
+        : u.telegram_user_id
+          ? `✅ ${esc(u.display_name)} will get the 8am brief (deliveries + leads only, no money).`
+          : `✅ Noted. To reach ${esc(u.display_name)}, they must press <b>Start</b> on this bot, then put their Telegram ID ` +
+            `(from @userinfobot) in Admin → ${esc(u.display_name)} → 8am brief. To tap the lead buttons they also need to be in TELEGRAM_ALLOWED_USER_IDS.`)
+    }
+    return Response.json({ ok: true })
+  }
+
   const [verb, idStr] = data.split(':')
   const actionId = Number(idStr)
   if (!Number.isFinite(actionId) || (verb !== 'apr' && verb !== 'rej')) {
@@ -267,6 +321,31 @@ async function handleMessage(msg: any): Promise<Response> {
     }
     const res = await undoAction(Number(undoMatch[1]))
     await sendMessage(chatId, res.message)
+    return Response.json({ ok: true })
+  }
+
+  // "lead: …" — log a follow-up lead (deterministic, no AI needed). Owner/staff
+  // only: the allowlist above already turned everyone else away.
+  const leadMatch = text.match(/^lead\s*:\s*([\s\S]+)/i)
+  if (leadMatch) {
+    const rows = await getRecords()
+    const d = draftLead(leadMatch[1], rows.filter(r => r.category === 'customer'))
+    const saved = d ? await createLead(d) : null
+    if (!d || !saved) {
+      await sendMessage(chatId, '⚠️ I couldn\'t save that lead — try again, e.g. <code>lead: Mei Ling 012-345 6789 wants 2 Royale</code>.')
+      return Response.json({ ok: true })
+    }
+    const bits = [
+      d.customer_id ? 'matched a saved customer' : '',
+      d.phone ? '📞 ' + esc(d.phone) : '',
+      d.line ? d.line : '',
+    ].filter(Boolean).join(' · ')
+    await sendWithButtons(
+      chatId,
+      `🎯 Lead saved: <b>${esc(d.customer)}</b>${bits ? `\n${bits}` : ''}\nFollow up: <b>${d.follow_up}</b> — it'll be in your 8am brief.\n` +
+        `Reply <code>/undo-${saved.undoId}</code> within 24h to remove it.`,
+      [leadButtons(saved.recordId)],
+    )
     return Response.json({ ok: true })
   }
 
