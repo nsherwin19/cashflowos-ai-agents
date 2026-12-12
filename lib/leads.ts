@@ -153,7 +153,7 @@ export async function applyLeadButton(
   if (what === 'done') {
     meta.done_at = new Date().toISOString()
     meta.done_by = by
-    patch = { status: 'done', meta }
+    patch = { status: 'closed', meta } // 'closed' = the Leads board's Closed column
     reply = `✅ ${who} — marked done.`
   } else {
     const next = addDays(today, what === 'tmr' ? 1 : 7)
