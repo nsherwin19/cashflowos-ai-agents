@@ -1,4 +1,5 @@
 import Link from 'next/link'
+import Fruit, { type FruitKind } from './Fruits'
 
 // A stat card in the pastel style: a coloured block with a white icon on the left,
 // the big number + label on the right. Colours rotate lavender → pink → mint along
@@ -23,18 +24,22 @@ export default function Stat({
   yes,
   href,
   ico,
+  fruit,
 }: {
   label: string
   value: string | number
   yes?: boolean
   href?: string
   ico?: string
+  fruit?: FruitKind
 }) {
   const clean = label.replace(/^[^\p{L}\p{N}]+/u, '') // drop a leading emoji from the label
   const icon = ico ?? AUTO_ICO.find(([re]) => re.test(label))?.[1] ?? '📊'
   const card = (
     <div className={`stat${yes ? ' yes' : ''}`}>
-      <div className="stat-ico" aria-hidden="true"><span>{icon}</span></div>
+      <div className={`stat-ico${fruit ? ' has-fruit' : ''}`} aria-hidden="true">
+        {fruit ? <Fruit kind={fruit} blinkDelay={label.length % 4} /> : <span>{icon}</span>}
+      </div>
       <div className="stat-body">
         <p className="v">{value}</p>
         <p className="l">{clean}</p>

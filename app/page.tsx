@@ -4,6 +4,7 @@ import { getCurrentUser } from '@/lib/users'
 import { canSeeMoney, canUse } from '@/lib/perms'
 import FunnelBar from '@/app/_components/FunnelBar'
 import Stat from '@/app/_components/Stat'
+import FruitStage from '@/app/_components/FruitStage'
 
 export const dynamic = 'force-dynamic'
 
@@ -59,6 +60,9 @@ export default async function Dashboard() {
   const hour = Number(new Date().toLocaleString('en-US', { hour: 'numeric', hour12: false, timeZone: 'Asia/Kuala_Lumpur' }))
   const hello = hour < 12 ? 'Good morning' : hour < 18 ? 'Good afternoon' : 'Good evening'
   const first = (me?.display_name || '').split(' ')[0]
+  // What the mascot calls each person (username → nickname). Others get their first name.
+  const NICKNAMES: Record<string, string> = { nsherwin: 'Win' }
+  const nickname = (me && NICKNAMES[me.username]) || first || 'there'
 
   return (
     <div className="dash">
@@ -79,22 +83,17 @@ export default async function Dashboard() {
           <h1 className="hero-h">{hello}{first ? `, ${first}` : ''}!</h1>
           <p className="hero-sub">{money ? 'Here’s the money, the river, and what needs your YES.' : 'Here’s how the orchard business is moving.'}</p>
         </div>
-        <div className="hero-fruit" aria-hidden="true">
-          <img src="/fruit/durian.svg" className="hf-durian" alt="" />
-          <img src="/fruit/passionfruit.svg" className="hf-passion" alt="" />
-          <img src="/fruit/mangosteen.svg" className="hf-mangosteen" alt="" />
-          <img src="/fruit/leaf.svg" className="hf-leaf" alt="" />
-        </div>
+        <FruitStage name={nickname} />
       </section>
 
       <div className="grid">
-        {money ? <Stat label="Cash In" value={rm(cashIn)} /> : null}
-        {money ? <Stat label="Cash Out" value={rm(cashOut)} /> : null}
-        {money ? <Stat label="Net" value={rm(net)} /> : null}
-        {money ? <Stat label="Who Owes Me" value={rm(owed)} /> : null}
-        {!money ? <Stat label="Customers" value={customers.length} ico="👥" /> : null}
-        {!money ? <Stat label="Open tasks" value={openTasks} /> : null}
-        {approvals ? <Stat label="🙋 Needs your YES" value={waiting} yes={waiting > 0} href="/approvals" /> : null}
+        {money ? <Stat label="Cash In" value={rm(cashIn)} fruit="passion" /> : null}
+        {money ? <Stat label="Cash Out" value={rm(cashOut)} fruit="mangosteen" /> : null}
+        {money ? <Stat label="Net" value={rm(net)} fruit="durian" /> : null}
+        {money ? <Stat label="Who Owes Me" value={rm(owed)} fruit="rambutan" /> : null}
+        {!money ? <Stat label="Customers" value={customers.length} fruit="rambutan" /> : null}
+        {!money ? <Stat label="Open tasks" value={openTasks} fruit="passion" /> : null}
+        {approvals ? <Stat label="🙋 Needs your YES" value={waiting} yes={waiting > 0} href="/approvals" fruit="mangosteen" /> : null}
       </div>
 
       <div className="dash-cols">
