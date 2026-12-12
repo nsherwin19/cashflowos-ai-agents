@@ -8,7 +8,7 @@
 //          that shows RM figures (Owes column, Dashboard money).
 
 export type TabKey =
-  | 'dashboard' | 'orders' | 'cash-in' | 'cash-out' | 'leads' | 'customers'
+  | 'dashboard' | 'orders' | 'cash-in' | 'cash-out' | 'leads' | 'customers' | 'prices'
   | 'content' | 'tasks' | 'approvals' | 'employees' | 'vault' | 'admin'
 
 export type Tab = { key: TabKey; href: string; label: string; ico: string; group: string }
@@ -20,6 +20,7 @@ export const TABS: Tab[] = [
   { key: 'cash-out', href: '/cash-out', label: 'Cash Out', ico: '🧾', group: 'Money' },
   { key: 'leads', href: '/leads', label: 'Leads', ico: '🧲', group: 'Pipeline' },
   { key: 'customers', href: '/customers', label: 'Customers', ico: '👥', group: 'Pipeline' },
+  { key: 'prices', href: '/prices', label: 'Season prices', ico: '🏷️', group: 'Pipeline' },
   { key: 'content', href: '/content', label: 'Content', ico: '📣', group: 'Work' },
   { key: 'tasks', href: '/tasks', label: 'Tasks', ico: '✅', group: 'Work' },
   { key: 'approvals', href: '/approvals', label: 'Approvals', ico: '🙋', group: 'Robot' },

@@ -4,6 +4,8 @@
 import { getRecords, rm, m, todayISO } from '@/lib/records'
 import Empty from '@/app/_components/Empty'
 import Stat from '@/app/_components/Stat'
+import LineFilter, { LineTag } from '@/app/_components/LineFilter'
+import { filterByLine, getLine, isLive, lineInfo, parseLine } from '@/lib/lines'
 
 export const dynamic = 'force-dynamic'
 
@@ -11,9 +13,12 @@ export const dynamic = 'force-dynamic'
 // these. Anything else (paid/received) is money that already landed.
 const WAITING = ['waiting', 'unpaid', 'overdue', 'pending']
 
-export default async function CashIn() {
-  const all = await getRecords()
-  const rows = all.filter(r => r.category === 'cash_in')
+export default async function CashIn({ searchParams }: { searchParams: Promise<Record<string, string | string[] | undefined>> }) {
+  const [all, q] = await Promise.all([getRecords(), searchParams])
+  // ?line= narrows every figure and the list to one business line.
+  const line = parseLine(q.line)
+  const allIn = all.filter(r => r.category === 'cash_in' && isLive(r))
+  const rows = filterByLine(allIn, line)
 
   const isWaiting = (r: (typeof rows)[number]) => WAITING.includes((r.status || '').toLowerCase())
   // Overdue = still waiting AND the due date is in the past. We flag it, but never
@@ -30,7 +35,9 @@ export default async function CashIn() {
   return (
     <>
       <h1 className="ph">Cash In 💰</h1>
-      <p className="cap">Money coming in — paid vs waiting.</p>
+      <p className="cap">Money coming in — paid vs waiting{line !== 'all' ? ` · ${lineInfo(line).label} only` : ''}.</p>
+
+      <LineFilter path="/cash-in" line={line} />
 
       <div className="grid">
         <Stat label="Paid" value={rm(paid)} />
@@ -41,13 +48,14 @@ export default async function CashIn() {
       {all.length === 0 ? (
         <Empty />
       ) : rows.length === 0 ? (
-        <Empty label="money-in" />
+        line === 'all' ? <Empty label="money-in" /> : <div className="empty">No money-in for {lineInfo(line).label} yet.</div>
       ) : (
         <table className="tbl">
           <thead>
             <tr>
               <th>What</th>
               <th>From</th>
+              <th>Line</th>
               <th>Status</th>
               <th>Due</th>
               <th>Amount</th>
@@ -63,6 +71,7 @@ export default async function CashIn() {
                 <tr key={r.id}>
                   <td data-label="What">{r.title}</td>
                   <td data-label="From">{m(r, 'customer')}</td>
+                  <td data-label="Line"><LineTag k={getLine(r)} /></td>
                   <td data-label="Status">
                     <span className={`pill ${shownStatus}`}>{shownStatus}</span>
                   </td>
