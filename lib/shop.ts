@@ -172,12 +172,18 @@ export async function placeOrder(input: PlaceInput): Promise<PlaceResult> {
       const prod = products.find(p => p.id === data?.product)?.name
       return { ok: false, error: data?.error || 'Something went wrong.', product: prod }
     }
+    // 🟢 Apple's autopilot: the page already shows sold out at 0 — tell the owner.
+    const ids = [...new Set(lines.map(l => l.id))]
+    const { data: after } = await supabase.from('shop_products').select('name,stock,in_stock').in('id', ids)
+    const stockNote = (after ?? []).map(p =>
+      p.stock !== null && p.stock <= 0 ? `\n🔴 <b>${esc(p.name)} is now sold out</b> on the page. Tell me “${esc(p.name)} back, 20 boxes” to restock.`
+        : p.stock !== null && p.stock <= 3 ? `\n⚠️ Only <b>${p.stock}</b> ${esc(p.name)} left.` : '').join('')
     notifyOwner(
       `🛒 <b>New order ${code}</b>\n${esc(name)} · ${esc(phone)}\n` +
       lines.map(l => `• ${l.qty}× ${esc(l.variant || l.name)} — ${rm(l.line_total)}`).join('\n') +
       pricingRows(pricing).map(r => `\n${esc(r.label)}: ${r.amount < 0 ? '−' : ''}${rm(Math.abs(r.amount))}`).join('') +
       (pricing.delivery_fee === null ? '\n🚚 Delivery fee: to confirm' : '') +
-      `\n<b>Total ${rm(total)}</b>\n🚚 ${esc(input.delivery || '—')}\n⏳ Waiting for their payment receipt.`,
+      `\n<b>Total ${rm(total)}</b>\n🚚 ${esc(input.delivery || '—')}\n⏳ Waiting for their payment receipt.` + stockNote,
     ).catch(() => {})
     return { ok: true, code, token, total, pricing }
   }
@@ -323,17 +329,18 @@ export async function submitReceipt(code: string, token: string, bytes: Buffer, 
     order.items.map(l => `• ${l.qty}× ${esc(l.variant || l.name)}`).join('\n') +
     `\n🚚 ${esc(order.delivery || '—')}`
   const viewBtn = [{ text: '💬 WhatsApp them', url: waLink(order.phone) } as any]
-  const paidBtn = [{ text: '💬 Tell them it’s paid (WhatsApp)', url: waLink(order.phone, paidMessage(order.name)) } as any]
 
+  // 🟡 Owner's rule: even a perfect receipt is NEVER booked automatically —
+  // Apple checks it and asks; the money only goes into Cash In when the owner taps ✅.
   if (check.verdict === 'match') {
-    const booked = await bookPaid(order.id, 'AI receipt check')
     await notifyOwner(
-      `✅ <b>Paid — ${order.code} booked</b>\n${head}\n🧾 Receipt: ${rm(check.amount!)} on ${check.date}` +
+      `🟢 <b>Receipt matches — ${order.code}</b>\n${head}\n🧾 Receipt: ${rm(check.amount!)} on ${check.date}` +
       `${check.bank ? ` via ${esc(check.bank)}` : ''}${check.reference ? `, ref “${esc(String(check.reference).slice(0, 40))}”` : ''}` +
-      `\n\n👀 Quick glance at your bank when you can. Not there? Tap below and I’ll undo it.`,
-      [paidBtn, [{ text: '❌ Not received — undo', callback_data: `shp:no:${order.id}` }]],
+      `\n✔️ Amount, date, “successful” and your account name all match.` +
+      `\n\n👀 Check your bank, then tap ✅ to book it as paid.`,
+      [[{ text: '✅ Received — book it', callback_data: `shp:ok:${order.id}` }, { text: '❌ Not received', callback_data: `shp:no:${order.id}` }], viewBtn],
     )
-    return { ok: true, status: booked ? 'paid' : 'checking' }
+    return { ok: true, status: 'checking' }
   }
 
   await notifyOwner(

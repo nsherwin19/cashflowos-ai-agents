@@ -19,7 +19,9 @@ import { readImage, type VisionResult } from '@/lib/vision'
 import { BOT_TOOLS, runBotTool } from '@/lib/bot-tools'
 import { BOT_ACTION_TOOLS, ACTION_TOOL_NAMES, runBotAction } from '@/lib/bot-actions'
 import { SCHEDULED } from '@/agents/registry'
-import { jarvisIdentity, jarvisName } from '@/jarvis/config'
+import { agentName, jarvisIdentity, jarvisName } from '@/jarvis/config'
+import { planOrderDate, routeFor, routeText } from '@/lib/delivery-plan'
+import { dayLabel } from '@/lib/shop-dates'
 import { logRun } from '@/lib/runs'
 import { draftLead, createLead, leadButtons, applyLeadButton } from '@/lib/leads'
 
@@ -67,7 +69,7 @@ const MAX_FILE_BYTES = 8 * 1024 * 1024 // ~8 MB — reject bigger BEFORE downloa
 // The /start + /help capability card. Mirrors the read tools (bot-tools.ts) and the
 // action tools (bot-actions.ts) so the owner knows what to ask. Telegram HTML.
 const HELP_CARD =
-  `🤖 <b>${jarvisName()}</b> — I run your business from your records. Ask me anything:\n\n` +
+  `👑 <b>${agentName()} · ${jarvisName()}</b> — boss of your AI agents. I run the business from your records. Ask me anything:\n\n` +
   `💰 <b>Money</b> — "cash in this week?" · "who owes me?" · "overdue invoices?"\n` +
   `🏞️ <b>Pipeline</b> — "open leads?" · "pipeline value?" · "pending vs won?"\n` +
   `✅ <b>Tasks</b> — "what's due this week?"\n` +
@@ -78,8 +80,10 @@ const HELP_CARD =
   `"add lead Angela 8000", "mark ABC invoice paid", "move Koochester to appointment".\n` +
   `🎯 <b>Follow-ups</b> — start with <code>lead:</code>, e.g. "lead: Mei Ling 012-345 6789 wants 2 Royale, next week". ` +
   `It shows up in your 9am brief with ✅ / ⏰ / 🗓 buttons.\n` +
-  `Small stuff I just do (reply <code>/undo-&lt;id&gt;</code> to reverse). Money stuff I propose ` +
-  `and YOU tap ✅ Approve. I never message your customers.`
+  `\n<b>My rules</b>\n` +
+  `🟢 <b>I just do it, then tell you</b> — log new orders, mark sold out, check receipts, briefs (reply <code>/undo-&lt;id&gt;</code> to reverse).\n` +
+  `🟡 <b>I ask first</b> — booking a payment as paid, restock / price / promo changes, quotes & invoices, ads advice. You tap ✅.\n` +
+  `🔴 <b>Never</b> — move money, delete anything, or message your customers myself.`
 
 // Open this route in a browser to confirm your env is wired (reveals only WHETHER
 // each value exists, never the values themselves).
@@ -162,14 +166,35 @@ async function handleCallback(cb: any): Promise<Response> {
       await answerCallbackQuery(cbId, 'Unknown button.')
       return Response.json({ ok: true })
     }
+    // 🟡 Only the owner approves payments (they check the bank first).
+    if (!isOwner(fromId)) {
+      await answerCallbackQuery(cbId, 'Only the owner can approve payments.')
+      return Response.json({ ok: true })
+    }
     const { data: o } = await supabase.from('shop_orders').select('code,total,status,name,phone').eq('id', orderId).maybeSingle()
     if (!o) { await answerCallbackQuery(cbId, 'Order not found.'); return Response.json({ ok: true }) }
     if (what === 'ok') {
       const done = await bookPaid(orderId, `telegram:${fromId}`)
       await answerCallbackQuery(cbId, done ? 'Booked ✅' : 'Already handled.')
       if (chatId && messageId) await editMessageReplyMarkup(chatId, messageId)
-      if (chatId && done) await sendWithButtons(chatId, `✅ <b>${esc(o.code)}</b> booked as paid — added to Cash In.\nTap below to tell ${esc(o.name)} on WhatsApp — the message is ready, just hit send.`,
-        [[{ text: '💬 Tell them it’s paid (WhatsApp)', url: waLink(o.phone, paidMessage(o.name)) } as any]])
+      if (chatId && done) {
+        // Booked → plan the delivery date and the run for that day.
+        let plan = ''
+        let routeBtn: any[] = []
+        try {
+          const { date, planned } = await planOrderDate(orderId)
+          if (date) {
+            plan = `\n🚚 Delivery: <b>${esc(dayLabel(date))}</b>${planned ? ' (planned from ASAP — the busiest open day within 3 days)' : ''}`
+            const route = await routeFor(date)
+            if (route) {
+              plan += `\n\n${routeText(route, orderId)}`
+              if (route.link) routeBtn = [{ text: `🗺 Open ${dayLabel(date)} route in Google Maps`, url: route.link }]
+            }
+          } else plan = `\n🚚 No delivery date on this order yet — WhatsApp them to fix a day.`
+        } catch (e) { console.error('[CFO] delivery plan:', e) }
+        await sendWithButtons(chatId, `✅ <b>${esc(o.code)}</b> booked as paid — added to Cash In.${plan}\n\nTap below to tell ${esc(o.name)} on WhatsApp — the message is ready, just hit send.`,
+          [[{ text: '💬 Tell them it’s paid (WhatsApp)', url: waLink(o.phone, paidMessage(o.name)) } as any], ...(routeBtn.length ? [routeBtn] : [])])
+      }
     } else {
       const done = await rejectOrder(orderId, `telegram:${fromId}`)
       await answerCallbackQuery(cbId, done ? 'Marked not received ❌' : 'Already handled.')
@@ -478,7 +503,9 @@ async function answerWithTools(chatId: number, text: string, apiKey: string): Pr
     `for now). When the owner says something is sold out / back / has N left / a new price, or to ` +
     `close/open orders, ALWAYS call shop_update or shop_open in THIS message (even if a similar change was made ` +
     `earlier) — it goes live instantly — then confirm in one line. Never say the shop changed unless the tool ` +
-    `returned status updated in this message. ` +
+    `returned status updated in this message. When the owner says a delivery day is full / open again ("Saturday full", ` +
+    `"open the 20th"), call shop_delivery_days in THIS message (ASAP is ALWAYS open and can never be blocked) — call it with no arguments first if you need ` +
+    `the dates for weekday names. ` +
     `Use shop_stock to check, shop_orders for "any orders?".\n` +
     `ESCALATE (call escalate) instead of guessing if the user is frustrated, wants a human, or wants ` +
     `something no tool can do.\n` +

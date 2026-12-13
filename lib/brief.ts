@@ -5,6 +5,7 @@ import { supabase, supabaseConfigured } from './supabase'
 import { getRecords, rm, type Rec } from './records'
 import { isLive, dateOf } from './lines'
 import { sendHtml, type InlineKeyboard } from './telegram'
+import { routeFor, routeText, type RoutePlan } from './delivery-plan'
 import { mytToday, addDays, waLink, localDigits, OPEN_LEAD, leadButtons } from './leads'
 
 // ============================================================
@@ -22,7 +23,7 @@ type OrderItem = { id?: string; name?: string; variant?: string | null; qty?: nu
 export type BriefOrder = {
   id: number; code: string; created_at: string; name: string; phone: string
   address: string | null; delivery: string | null; items: OrderItem[]; total: number
-  status: string; customer_id: number | null; ai_check: { verdict?: string; reasons?: string[] } | null
+  status: string; customer_id: number | null; ai_check: { verdict?: string; reasons?: string[]; amount?: number; date?: string; bank?: string } | null
 }
 export type BriefLead = { id: number; who: string; title: string; phone: string | null; follow_up: string | null }
 export type Suggestion = { key: string; name: string; phone: string; bought: string; when: string }
@@ -37,6 +38,7 @@ export type BriefData = {
   deliveries: BriefOrder[]
   batches: Batch[]           // deliveries grouped by slot, soonest first
   checks: BriefOrder[]
+  route?: RoutePlan | null
   unpaid: BriefOrder[]
   leads: BriefLead[]
   newLeads: number           // leads logged yesterday
@@ -116,8 +118,13 @@ export async function loadBriefData(now = Date.now()): Promise<BriefData> {
   const yday = addDays(today, -1)
   const ySales = rows.filter(r => r.category === 'cash_in' && isLive(r) && !CLOSED_SALE.has((r.status || '').toLowerCase()) && dateOf(r) === yday && Number(r.amount) > 0)
 
+  // 🗺 Best driving order for the next dated batch (Google Maps, if set up).
+  const batches = toBatches(deliveries, today)
+  let route: RoutePlan | null = null
+  if (batches[0]?.date) route = await routeFor(batches[0].date).catch(() => null)
+
   return {
-    today, season, deliveries, batches: toBatches(deliveries, today), checks, unpaid, leads, newLeads, suggestions,
+    today, season, deliveries, batches, route, checks, unpaid, leads, newLeads, suggestions,
     approvals: (apprRes.data ?? []) as Approval[],
     yesterday: { total: ySales.reduce((s, r) => s + Number(r.amount || 0), 0), count: ySales.length },
     areaOf,
@@ -150,7 +157,8 @@ export function toBatches(paid: BriefOrder[], today: string): Batch[] {
       const name = String(l.variant ? `${l.name} ${l.variant}` : l.name || 'item').trim()
       pack.set(name, (pack.get(name) ?? 0) + Number(l.qty ?? 1))
     }
-    const label = date ? `${dayLabel(date)}${date === today ? ' (today)' : ''} · ${slot.replace(/^[A-Za-z]+days?\s*/, '')}` : slot
+    const rest = slot.replace(/^\d{4}-\d{2}-\d{2}\s*(\([^)]*\))?\s*(·\s*)?/, '').replace(/^[A-Za-z]+days?\s*/, '').trim()
+    const label = date ? `${dayLabel(date)}${date === today ? ' (today)' : ''}${rest ? ` · ${rest}` : ''}` : slot
     return { slot, date, label, orders, packing: [...pack.entries()].sort((a, b) => b[1] - a[1]) }
   }).sort((a, b) => (a.date || '9999').localeCompare(b.date || '9999'))
 }
@@ -274,10 +282,28 @@ export function renderBrief(
     pay.push(`<i>Not paid yet (${d.unpaid.length}${owner ? ` · ${rm(sum)}` : ''})</i>\n` + list(d.unpaid, 8, o =>
       `• ${esc(o.code)} <b>${esc(o.name)}</b> — ${esc(items(o))}${owner ? ` · ${rm(o.total)}` : ''} · ordered ${ago(o.created_at, now)}${wa(o.phone)}`))
   }
-  if (d.checks.length) {
-    pay.push(`<i>Receipt to check (${d.checks.length})</i>\n` + list(d.checks, 5, o =>
-      `• ${esc(o.code)} <b>${esc(o.name)}</b>${owner ? ` · ${rm(o.total)}` : ''} — ` +
-      (o.status === 'needs_review' ? `needs your check${o.ai_check?.reasons?.[0] ? ` (${esc(String(o.ai_check.reasons[0]).slice(0, 60))})` : ''}` : 'being checked')))
+  // 🏦 Payments waiting for the owner: receipts are NEVER booked automatically.
+  //    Owner checks the bank, then taps ✅ (books it + plans delivery) or ❌.
+  if (d.checks.length && owner) {
+    const sum = d.checks.reduce((s, o) => s + o.total, 0)
+    sections.push(
+      `🏦 <b>Check your bank, then approve (${d.checks.length} · ${rm(sum)})</b>\n` +
+      `<i>Receipts are on hold until you confirm the money is in your account.</i>\n` +
+      list(d.checks, 8, o => {
+        const c = o.ai_check
+        const rc = c?.amount ? ` · receipt ${rm(c.amount)}${c.date ? ` on ${esc(String(c.date))}` : ''}${c.bank ? ` (${esc(String(c.bank).slice(0, 20))})` : ''}` : ''
+        const verdict = c?.verdict === 'match' ? '🟢 receipt matches'
+          : c?.reasons?.[0] ? `🟡 ${esc(String(c.reasons[0]).slice(0, 60))}` : '⏳ still reading the receipt'
+        return `• ${esc(o.code)} <b>${esc(o.name)}</b> · ${rm(o.total)}${rc}\n   ${verdict}`
+      }) +
+      `\n👇 Tap ✅ once you see it in the bank — I’ll book it and plan the delivery.`,
+    )
+    for (const o of d.checks.slice(0, 8)) keyboard.push([
+      { text: `✅ ${o.code} in bank — book`, callback_data: `shp:ok:${o.id}` },
+      { text: `❌ Not in bank`, callback_data: `shp:no:${o.id}` },
+    ])
+  } else if (d.checks.length) {
+    pay.push(`<i>Receipts waiting for the owner (${d.checks.length})</i>\n` + list(d.checks, 5, o => `• ${esc(o.code)} <b>${esc(o.name)}</b>`))
   }
   if (pay.length) sections.push(`💸 <b>Unpaid orders</b>\n${pay.join('\n')}`)
 
@@ -290,6 +316,10 @@ export function renderBrief(
       `<i>Pack:</i> ${next.packing.map(([n, q]) => `${q}× ${esc(n)}`).join(', ')}\n` +
       list(next.orders, 10, o => `• <b>${esc(o.name)}</b>${d.areaOf[o.id] ? ` · ${esc(d.areaOf[o.id])}` : ''} — ${esc(items(o))}${wa(o.phone)}`)
     if (later.length) t += `\n<i>Later:</i> ` + later.map(b => `${esc(b.label)} — ${b.orders.length} order${b.orders.length === 1 ? '' : 's'}`).join(' · ')
+    if (d.route) {
+      t += `\n\n${routeText(d.route)}`
+      if (d.route.link) keyboard.push([{ text: `🗺 ${d.route.label} route in Google Maps`, url: d.route.link } as any])
+    }
     sections.push(t)
   }
 
@@ -320,7 +350,7 @@ export async function jarvisNarrative(d: BriefData): Promise<string | null> {
     yesterday_sales: d.yesterday,
   }
   const system =
-    `You are Jarvis, a warm chief of staff for Yuan, who sells durian, passionfruit, honey and festive boxes to friends ` +
+    `You are Apple, the warm boss of all the AI agents at Yuan, who sells durian, passionfruit, honey and festive boxes to friends ` +
     `and repeat customers in Malaysia. Today is ${d.today}. In UNDER 60 words, say the ONE or TWO most useful moves ` +
     `for this morning, naming specific people. No greeting, no lists. Plain text, no HTML or markdown. ` +
     `PRODUCTS (use only these facts): Royale, Taster, MSK (Musang King), mangosteen, rambutan, pulasan = Duryuan (durian) line; ` +
