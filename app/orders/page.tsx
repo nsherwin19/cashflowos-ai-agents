@@ -6,6 +6,7 @@ import { rm } from '@/lib/records'
 import { pricingRows } from '@/lib/shop-pricing'
 import { mapsReady } from '@/lib/shop-maps'
 import Stat from '@/app/_components/Stat'
+import { myToday } from '@/lib/shop-dates'
 import { OrderActions, StockRow, ShopSettingsForm, CopyLink } from './OrdersClient'
 
 export const dynamic = 'force-dynamic'
@@ -106,7 +107,7 @@ export default async function Orders({ searchParams }: { searchParams: Promise<{
       </div>
 
       <h2 className="ph2">Shop settings</h2>
-      <ShopSettingsForm s={{ ...settings, hasQr: !!settings.qr_path, maps: mapsReady() }} />
+      <ShopSettingsForm s={{ ...settings, hasQr: !!settings.qr_path, maps: mapsReady(), today: myToday() }} />
     </>
   )
 }

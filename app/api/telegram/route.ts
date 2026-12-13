@@ -474,8 +474,8 @@ async function answerWithTools(chatId: number, text: string, apiKey: string): Pr
     `tool returns status "ambiguous", show the candidates and ask which one. NEVER say a customer was ` +
     `messaged — draft_followup only gives text for the OWNER to send; end such replies making the ` +
     `draft nature clear.\n` +
-    `ONLINE SHOP: the public order page sells durian (Royale boxes, Taster), passionfruit, honey, mangosteen, ` +
-    `pulasan, rambutan. When the owner says something is sold out / back / has N left / a new price, or to ` +
+    `ONLINE SHOP: the public order page sells durian (Royale 1kg, Taster 500g, Black Thorn 500g; Musang King and the other fruit are hidden ` +
+    `for now). When the owner says something is sold out / back / has N left / a new price, or to ` +
     `close/open orders, ALWAYS call shop_update or shop_open in THIS message (even if a similar change was made ` +
     `earlier) — it goes live instantly — then confirm in one line. Never say the shop changed unless the tool ` +
     `returned status updated in this message. ` +
@@ -543,7 +543,16 @@ async function answerWithTools(chatId: number, text: string, apiKey: string): Pr
             : runBotTool(t.name, t.input, rows)
           console.log(`[CFO] tool ${t.name} ${JSON.stringify(t.input)} → ${out.slice(0, 300)}`)
           for (const mm of out.matchAll(/\/undo-(\d+)/g)) realUndoIds.add(mm[1])
-          if (t.name === 'shop_stock' || t.name === 'shop_orders') shopLooked = true
+          if (t.name === 'shop_stock' || t.name === 'shop_orders' || (t.name === 'shop_delivery_days' && !(t.input as any)?.full?.length && !(t.input as any)?.open?.length)) shopLooked = true
+          if (t.name === 'shop_delivery_days') {
+            try {
+              const r = JSON.parse(out)
+              if (r.status === 'updated') {
+                const fullDays = [...r.next_7_days.filter((d: any) => d.status === 'FULL').map((d: any) => d.day)].filter(Boolean)
+                shopChanges.push(`📅 Delivery days full: <b>${fullDays.join(', ') || 'none'}</b> — live on the order page.`)
+              }
+            } catch {}
+          }
           if (t.name === 'shop_update' || t.name === 'shop_open') {
             try {
               const r = JSON.parse(out)

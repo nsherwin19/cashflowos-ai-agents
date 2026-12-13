@@ -1,6 +1,7 @@
 'use client'
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { priceOrder, pricingRows, type DiscountTier, type Pricing } from '@/lib/shop-pricing'
+import { ASAP, ASAP_DAYS, ASAP_LABEL, dayLabel, deliveryWindow } from '@/lib/shop-dates'
 
 // The public order page: 1) pick fruit  2) your details  3) pay by QR + upload receipt.
 // Stock refreshes every few seconds, so sold-out items lock out live.
@@ -46,8 +47,8 @@ async function shrink(file: File): Promise<File> {
 type Extra = { label: string; amount: number }
 type Placed = { code: string; token: string; total: number; lines: { label: string; qty: number; total: number }[]; extras?: Extra[]; feeToConfirm?: boolean }
 
-export default function OrderApp({ items: initial, open: initialOpen, announcement, slots, hasQr, payee, tiers, hasPromo, maps, maxKm }: {
-  items: ShopItem[]; open: boolean; announcement: string; slots: string[]; hasQr: boolean; payee: string
+export default function OrderApp({ items: initial, open: initialOpen, announcement, today: initialToday, fullDays, hasQr, payee, tiers, hasPromo, maps, maxKm }: {
+  items: ShopItem[]; open: boolean; announcement: string; today: string; fullDays: string[]; hasQr: boolean; payee: string
   tiers: DiscountTier[]; hasPromo: boolean; maps: boolean; maxKm: number
 }) {
   const [items, setItems] = useState(initial)
@@ -56,7 +57,9 @@ export default function OrderApp({ items: initial, open: initialOpen, announceme
   const [step, setStep] = useState<1 | 2 | 3>(1)
   const [pick, setPick] = useState<Record<string, string>>({})
   const [notice, setNotice] = useState('')
-  const [form, setForm] = useState({ name: '', phone: '', unit: '', address: '', delivery: slots[0] || '', note: '' })
+  const [form, setForm] = useState({ name: '', phone: '', unit: '', address: '', delivery: ASAP, note: '' })
+  const [full, setFull] = useState(fullDays)
+  const [today, setToday] = useState(initialToday)
   const [promo, setPromo] = useState<{ code: string; pct: number } | null>(null)
   const [place, setPlace] = useState<{ text: string; km: number; fee: number; quote: string } | null>(null)
   const [busy, setBusy] = useState(false)
@@ -88,6 +91,8 @@ export default function OrderApp({ items: initial, open: initialOpen, announceme
         const d = await r.json()
         if (!alive) return
         setOpen(d.open)
+        if (Array.isArray(d.full)) setFull(d.full)
+        if (d.today) setToday(d.today)
         setItems(prev => prev.map(it => {
           const live = d.products.find((p: any) => p.id === it.id)
           return live ? { ...it, soldOut: live.soldOut, left: live.left, price: live.price } : { ...it, soldOut: true }
@@ -99,6 +104,16 @@ export default function OrderApp({ items: initial, open: initialOpen, announceme
     document.addEventListener('visibilitychange', vis)
     return () => { alive = false; clearInterval(id); document.removeEventListener('visibilitychange', vis) }
   }, [])
+
+  // The chosen delivery day just filled up (or slipped out of the window) → clear it and say so.
+  useEffect(() => {
+    const d = form.delivery
+    if (!d) return
+    if (d !== ASAP && (full.includes(d) || !deliveryWindow(today).includes(d))) {
+      setForm(f => ({ ...f, delivery: '' }))
+      setErr(`Sorry — ${dayLabel(d)} just filled up. Please pick another day, or ASAP.`)
+    }
+  }, [full, today, form.delivery])
 
   // Something in the basket just sold out → take it out and say so.
   useEffect(() => {
@@ -136,6 +151,7 @@ export default function OrderApp({ items: initial, open: initialOpen, announceme
   async function placeOrder(e: React.FormEvent) {
     e.preventDefault()
     if (maps && !place) { setErr('Please pick your address from the suggestions so we can work out delivery.'); return }
+    if (!form.delivery) { setErr('Please choose when you’d like your durian.'); return }
     setBusy(true); setErr('')
     try {
       const r = await fetch('/api/shop/order', {
@@ -145,7 +161,9 @@ export default function OrderApp({ items: initial, open: initialOpen, announceme
       const d = await r.json()
       if (!d.ok) {
         setErr(d.error === 'sold_out' ? `Sorry — ${d.product || 'an item'} just sold out. Please update your basket.`
-          : d.error === 'closed' ? 'Orders are closed right now — please check back soon!' : d.error || 'Something went wrong.')
+          : d.error === 'closed' ? 'Orders are closed right now — please check back soon!'
+          : d.error === 'day_full' ? 'Sorry — that day just filled up. Please pick another day.' : d.error || 'Something went wrong.')
+        if (d.error === 'day_full') { setFull(f => [...new Set([...f, form.delivery])]); setForm(f => ({ ...f, delivery: '' })) }
         if (d.error === 'sold_out') go(1)
         return
       }
@@ -249,18 +267,12 @@ export default function OrderApp({ items: initial, open: initialOpen, announceme
               <label className="shop-field"><span>Delivery address</span>
                 <textarea required rows={3} value={form.address} onChange={e => setForm({ ...form, address: e.target.value })} placeholder="Street, area, postcode, city" autoComplete="street-address" /></label>
             )}
-            {slots.length ? (
-              <label className="shop-field"><span>Preferred delivery</span>
-                <select className="shop-select" value={form.delivery} onChange={e => setForm({ ...form, delivery: e.target.value })}>
-                  {slots.map(s => <option key={s}>{s}</option>)}
-                </select>
-                <small>Organic harvest, limited quantities — we’ll let you know the next available date.</small></label>
-            ) : null}
+            <DatePicker today={today} full={full} value={form.delivery} onPick={d => { setErr(''); setForm({ ...form, delivery: d }) }} />
             <label className="shop-field"><span>Anything else? <i>(optional)</i></span>
-              <input value={form.note} onChange={e => setForm({ ...form, note: e.target.value })} placeholder="e.g. specific date request" /></label>
+              <input value={form.note} onChange={e => setForm({ ...form, note: e.target.value })} placeholder="e.g. call when you arrive, gate code" /></label>
             {hasPromo && <PromoBox applied={promo} onApply={setPromo} />}
             {err && <div className="shop-err">{err}</div>}
-            <button className="shop-btn wide" disabled={busy || (maps && !place)}>{busy ? 'Placing your order…' : `Continue to payment · ${rm(total)} →`}</button>
+            <button className="shop-btn wide" disabled={busy || (maps && !place) || !form.delivery}>{busy ? 'Placing your order…' : `Continue to payment · ${rm(total)} →`}</button>
             <button type="button" className="shop-back" onClick={() => go(1)}>← Back to basket</button>
           </form>
         )}
@@ -445,5 +457,60 @@ function PromoBox({ applied, onApply }: { applied: { code: string; pct: number }
       </div>
       {err && <small className="bad">{err}</small>}
     </div>
+  )
+}
+
+// When to deliver: ASAP (within 3 days) or one of the next 7 days. Full days are
+// crossed out with a sleepy durian sticker and can't be picked.
+function DatePicker({ today, full, value, onPick }: { today: string; full: string[]; value: string; onPick: (d: string) => void }) {
+  const days = deliveryWindow(today)
+  return (
+    <fieldset className="shop-field shop-dates">
+      <legend>When would you like your durian?</legend>
+      <p className="shop-dates-note">
+        🌳 We’re a small private orchard, so what’s ready changes every day — a little like luck!
+        Pick <b>ASAP</b> and you’ll get your durian within the next {ASAP_DAYS} days (if we can’t make it in {ASAP_DAYS} days, we’ll tell you).
+        Don’t worry — it’s always harvested fresh that day.
+      </p>
+      <button type="button" className={`shop-asap${value === ASAP ? ' on' : ''}`} aria-pressed={value === ASAP} onClick={() => onPick(ASAP)}>
+        <span>{ASAP_LABEL}</span><small>within {ASAP_DAYS} days</small>
+      </button>
+      <div className="shop-days">
+        {days.map(d => {
+          const isFull = full.includes(d)
+          const [wd, dd, mm] = dayLabel(d).split(' ')
+          return (
+            <button key={d} type="button" className={`shop-day${value === d ? ' on' : ''}${isFull ? ' full' : ''}`} disabled={isFull} aria-pressed={value === d}
+              aria-label={`${dayLabel(d)}${isFull ? ' — sold out' : ''}`} onClick={() => onPick(d)}>
+              <small>{wd}</small><b>{dd}</b><small>{mm}</small>
+              {isFull && <DurianSticker />}
+            </button>
+          )
+        })}
+      </div>
+      {full.some(d => days.includes(d)) && <small className="shop-dates-key"><DurianSticker inline /> = sold out for that day</small>}
+    </fieldset>
+  )
+}
+
+// A cute little durian with sleepy eyes — the "sold out" sticker.
+function DurianSticker({ inline }: { inline?: boolean }) {
+  const spikes = Array.from({ length: 14 }, (_, i) => {
+    const a = (i / 14) * Math.PI * 2, r1 = 15, r2 = 21, w = 0.2
+    const p = (r: number, t: number) => `${(24 + r * Math.cos(t)).toFixed(1)},${(25 + r * Math.sin(t)).toFixed(1)}`
+    return `M${p(r1, a - w)} L${p(r2, a)} L${p(r1, a + w)} Z`
+  }).join(' ')
+  return (
+    <svg className={inline ? 'durian-sticker inline' : 'durian-sticker'} viewBox="0 0 48 52" aria-hidden="true">
+      <path d={spikes} fill="#5c8f2a" stroke="#fff" strokeWidth="1.5" strokeLinejoin="round" paintOrder="stroke" />
+      <ellipse cx="24" cy="25" rx="16.5" ry="16" fill="#8bc34a" stroke="#fff" strokeWidth="2" />
+      <path d="M24 9.5 q1 -5 4 -6" stroke="#6b4b2a" strokeWidth="2.2" fill="none" strokeLinecap="round" />
+      <path d="M15.5 24 q2.5 2.5 5 0 M27.5 24 q2.5 2.5 5 0" stroke="#33401f" strokeWidth="1.8" fill="none" strokeLinecap="round" />
+      <ellipse cx="14.5" cy="29" rx="2.6" ry="1.6" fill="#f48fb1" opacity=".8" />
+      <ellipse cx="33.5" cy="29" rx="2.6" ry="1.6" fill="#f48fb1" opacity=".8" />
+      <path d="M21.5 31 q2.5 -2 5 0" stroke="#33401f" strokeWidth="1.6" fill="none" strokeLinecap="round" />
+      {!inline && <g><rect x="3" y="40" width="42" height="11" rx="5.5" fill="#e53935" stroke="#fff" strokeWidth="1.5" />
+        <text x="24" y="48.3" textAnchor="middle" fontSize="7.2" fontWeight="800" fill="#fff" fontFamily="system-ui, sans-serif" letterSpacing=".4">SOLD OUT</text></g>}
+    </svg>
   )
 }

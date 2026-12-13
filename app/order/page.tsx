@@ -2,6 +2,7 @@ import type { Metadata } from 'next'
 import { getProducts, getSettings, soldOut } from '@/lib/shop'
 import OrderApp, { type ShopItem } from './OrderApp'
 import { mapsReady } from '@/lib/shop-maps'
+import { myToday } from '@/lib/shop-dates'
 
 export const dynamic = 'force-dynamic'
 export const metadata: Metadata = {
@@ -22,7 +23,8 @@ export default async function OrderPage() {
       items={items}
       open={settings.orders_open}
       announcement={settings.announcement}
-      slots={settings.delivery_slots}
+      today={myToday()}
+      fullDays={settings.full_days}
       hasQr={!!settings.qr_path}
       payee={settings.payee_name}
       tiers={settings.discount_tiers}

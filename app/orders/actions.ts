@@ -2,6 +2,7 @@
 
 // Orders tab actions. Everyone with the Orders tab may use these; each one is
 // recorded in Admin → history.
+import { cleanFull, myToday } from '@/lib/shop-dates'
 import { revalidatePath } from 'next/cache'
 import { supabase } from '@/lib/supabase'
 import { requireUser, logActivity } from '@/lib/users'
@@ -64,7 +65,7 @@ export async function saveShopSettings(fd: FormData): Promise<Res> {
   await setSetting('orders_open', fd.get('orders_open') === 'on')
   await setSetting('payee_name', str('payee_name').slice(0, 80))
   await setSetting('announcement', str('announcement').slice(0, 300))
-  await setSetting('delivery_slots', str('delivery_slots').split('\n').map(s => s.trim()).filter(Boolean).slice(0, 12))
+  await setSetting('full_days', cleanFull(fd.getAll('full').map(String), myToday()))
   const pairs = (k: string) => str(k).split('\n').map(l => l.split(/[=:]/).map(v => Number(v.replace(/[^\d.]/g, '')))).filter(p => p.length === 2 && p.every(Number.isFinite))
   const tiers = pairs('discount_tiers').filter(([o, p]) => o >= 0 && p > 0 && p < 100).map(([over, pct]) => ({ over, pct })).sort((x, y) => x.over - y.over)
   await setSetting('discount_tiers', tiers)

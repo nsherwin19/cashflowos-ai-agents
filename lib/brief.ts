@@ -128,6 +128,9 @@ export async function loadBriefData(now = Date.now()): Promise<BriefData> {
 // its next date (today counts); "Whenever" / pickup slots have no fixed date.
 const WEEKDAYS = ['sun', 'mon', 'tue', 'wed', 'thu', 'fri', 'sat']
 export function nextSlotDate(slot: string, today: string): string | null {
+  const iso = String(slot || '').match(/^(\d{4}-\d{2}-\d{2})\b/)  // order page: "2026-12-19 (Sat 19 Dec)"
+  if (iso) return iso[1]
+  if (/^asap\b/i.test(String(slot || ''))) return null           // "ASAP (within 3 days)"
   const m = String(slot || '').toLowerCase().match(/\b(sun|mon|tue|wed|thu|fri|sat)[a-z]*/)
   if (!m) return null
   const want = WEEKDAYS.indexOf(m[1])

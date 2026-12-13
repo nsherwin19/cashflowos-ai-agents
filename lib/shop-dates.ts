@@ -1,0 +1,48 @@
+// Delivery dates for the order page — shared by the page, the server and Apple.
+// Customers pick ASAP (within 3 days) or one of the next 7 days (Malaysia time).
+// Days the owner marks full (via Apple or the Orders tab) show a sold-out sticker.
+
+export const ASAP = 'asap'
+export const DAYS_AHEAD = 7
+export const ASAP_DAYS = 3
+// ASAP is ALWAYS available — it can never be marked full.
+export const ASAP_LABEL = 'ASAP - just feed me ❤️🔥'
+const ISO = /^\d{4}-\d{2}-\d{2}$/
+
+export const isIsoDate = (s: unknown): s is string => typeof s === 'string' && ISO.test(s) && !isNaN(Date.parse(s + 'T00:00:00Z'))
+
+// Today's date in Malaysia, YYYY-MM-DD.
+export function myToday(now = new Date()): string {
+  return new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Kuala_Lumpur', year: 'numeric', month: '2-digit', day: '2-digit' }).format(now)
+}
+
+export function plusDays(iso: string, n: number): string {
+  const d = new Date(iso + 'T00:00:00Z'); d.setUTCDate(d.getUTCDate() + n)
+  return d.toISOString().slice(0, 10)
+}
+
+// The dates a customer can choose: tomorrow … 7 days from today.
+export function deliveryWindow(today: string, n = DAYS_AHEAD): string[] {
+  return Array.from({ length: n }, (_, i) => plusDays(today, i + 1))
+}
+
+// "Sat 19 Dec"
+export function dayLabel(iso: string): string {
+  return new Date(iso + 'T00:00:00Z').toLocaleDateString('en-GB', { timeZone: 'UTC', weekday: 'short', day: 'numeric', month: 'short' })
+}
+
+// What gets saved on the order (and shown to the owner / in the 9am brief).
+export function deliveryText(choice: string): string {
+  return choice === ASAP ? `ASAP - just feed me (within ${ASAP_DAYS} days)` : `${choice} (${dayLabel(choice)})`
+}
+
+// Clean list of full days: valid dates from today on. ASAP is never full, so it's dropped.
+export function cleanFull(list: unknown, today: string): string[] {
+  if (!Array.isArray(list)) return []
+  const out = new Set<string>()
+  for (const v of list) {
+    const s = String(v).trim().toLowerCase()
+    if (isIsoDate(s) && s >= today) out.add(s)
+  }
+  return [...out].sort()
+}

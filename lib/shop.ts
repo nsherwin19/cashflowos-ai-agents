@@ -4,6 +4,7 @@ import { createHash, randomBytes } from 'node:crypto'
 import { supabase } from './supabase'
 import { sendMessage, sendWithButtons } from './telegram'
 import { rm } from './records'
+import { ASAP, cleanFull, deliveryText, deliveryWindow, myToday } from './shop-dates'
 import { priceOrder, pricingRows, deliveryFee, maxKm, round2, type DiscountTier, type Promo, type DeliverySettings, type Pricing } from './shop-pricing'
 import { mapsReady, readQuote } from './shop-maps'
 
@@ -30,6 +31,7 @@ export type Order = {
 export type ShopSettings = {
   orders_open: boolean; payee_name: string; announcement: string; delivery_slots: string[]; qr_path: string | null
   discount_tiers: DiscountTier[]; promo: Promo | null; delivery: DeliverySettings
+  full_days: string[] // delivery dates marked full (ASAP can never be full)
 }
 const DEFAULT_DELIVERY: DeliverySettings = { anchor: 'AEON Cheras Selatan, Jalan Cheras Perdana, 43200 Balakong, Selangor', bands: [{ upto: 10, fee: 10 }, { upto: 20, fee: 15 }, { upto: 30, fee: 20 }] }
 
@@ -67,6 +69,7 @@ export async function getSettings(): Promise<ShopSettings> {
     delivery: m.delivery && Array.isArray(m.delivery.bands) && m.delivery.anchor
       ? { anchor: String(m.delivery.anchor), bands: m.delivery.bands.map((b: any) => ({ upto: Number(b.upto), fee: Number(b.fee) })).filter((b: { upto: number; fee: number }) => b.upto > 0 && b.fee >= 0) }
       : DEFAULT_DELIVERY,
+    full_days: cleanFull(m.full_days, myToday()),
   }
 }
 export const getShopConfig = getSettings
@@ -137,6 +140,10 @@ export async function placeOrder(input: PlaceInput): Promise<PlaceResult> {
     if (fee === null) return { ok: false, error: `Sorry — that address is outside our delivery area (up to ${maxKm(settings.delivery.bands)} km).` }
     delivery = { fee, km: q.km }
   }
+  // Delivery date: ASAP or one of the next 7 days, and not a day marked full.
+  const when = String(input.delivery || '').trim().toLowerCase()
+  if (when !== ASAP && !deliveryWindow(myToday()).includes(when)) return { ok: false, error: 'Please choose a delivery date.' }
+  if (settings.full_days.includes(when)) return { ok: false, error: 'day_full' }
   if (input.promo?.trim() && !(settings.promo?.active && input.promo.trim().toUpperCase() === settings.promo.code.toUpperCase())) {
     return { ok: false, error: 'That promo code isn’t valid.' }
   }
@@ -150,7 +157,7 @@ export async function placeOrder(input: PlaceInput): Promise<PlaceResult> {
       p_order: {
         code, token, name, phone, total,
         address: input.address.trim().slice(0, 300),
-        delivery: input.delivery.trim().slice(0, 80),
+        delivery: deliveryText(when),
         note: input.note.trim().slice(0, 300),
         pricing,
       },

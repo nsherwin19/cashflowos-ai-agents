@@ -1,5 +1,6 @@
 'use client'
 import { useState, useTransition } from 'react'
+import { dayLabel, deliveryWindow } from '@/lib/shop-dates'
 import { useRouter } from 'next/navigation'
 import { cancelOrder, markDelivered, markNotReceived, markPaid, saveProduct, saveShopSettings } from './actions'
 
@@ -85,7 +86,7 @@ async function shrinkQr(file: File): Promise<File> {
   } catch { return file } finally { URL.revokeObjectURL(url) }
 }
 
-type Cfg = { orders_open: boolean; payee_name: string; announcement: string; delivery_slots: string[]; hasQr: boolean; maps: boolean
+type Cfg = { orders_open: boolean; payee_name: string; announcement: string; full_days: string[]; today: string; hasQr: boolean; maps: boolean
   discount_tiers: { over: number; pct: number }[]; promo: { code: string; pct: number; active: boolean } | null
   delivery: { anchor: string; bands: { upto: number; fee: number }[] } }
 export function ShopSettingsForm({ s }: { s: Cfg }) {
@@ -111,8 +112,14 @@ export function ShopSettingsForm({ s }: { s: Cfg }) {
         <input name="payee_name" defaultValue={s.payee_name} placeholder="As shown on the payment receipt" /></label>
       <label className="ss-row"><span><b>Message at the top of the shop</b></span>
         <textarea name="announcement" rows={2} defaultValue={s.announcement} /></label>
-      <label className="ss-row"><span><b>Delivery choices</b> — one per line</span>
-        <textarea name="delivery_slots" rows={5} defaultValue={s.delivery_slots.join('\n')} /></label>
+      <div className="ss-row"><span><b>Sold-out delivery days</b> — tick a day to cross it out on the order page (customers can’t pick it). ASAP is always open. You can also just tell Apple “Saturday is full”.</span>
+        <div className="ss-days">
+          {deliveryWindow(s.today).map(d => (
+            <label key={d} className="ss-day"><input type="checkbox" name="full" value={d} defaultChecked={s.full_days.includes(d)} />
+              <span>{dayLabel(d)}</span></label>
+          ))}
+          {s.full_days.filter(d => !deliveryWindow(s.today).includes(d)).map(d => <input key={d} type="hidden" name="full" value={d} />)}
+        </div></div>
       <label className="ss-row"><span><b>Order discounts</b> — one per line: <code>above RM = % off</code> (whole order, before delivery)</span>
         <textarea name="discount_tiers" rows={3} defaultValue={s.discount_tiers.map(t => `${t.over} = ${t.pct}`).join('\n')} /></label>
       <div className="ss-grid">

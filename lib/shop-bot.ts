@@ -2,6 +2,7 @@ import 'server-only'
 import { supabase } from './supabase'
 import { rm } from './records'
 import { findProduct, getProducts, getSettings, setSetting, soldOut, updateProduct, STATUS_LABEL } from './shop'
+import { ASAP, cleanFull, dayLabel, deliveryWindow, isIsoDate, myToday } from './shop-dates'
 
 // Apple's SHOP hands: change stock/prices, open/close orders, look at orders.
 // Stock changes go live on the public order page straight away (it re-checks
@@ -43,6 +44,22 @@ export const SHOP_TOOLS = [
       type: 'object' as const,
       properties: { open: { type: 'boolean' } },
       required: ['open'],
+    },
+  },
+  {
+    name: 'shop_delivery_days',
+    description:
+      'See or change which DELIVERY DAYS are full on the online order page. Customers choose "ASAP - just feed me" (within 3 days) or one of the next 7 days; ' +
+      'a full day is crossed out with a sold-out durian sticker and nobody can pick it. Use for "Saturday is full", "no more deliveries on the 20th", ' +
+      '"tomorrow fully booked", "open Sunday again", "which days are full?". ASAP is ALWAYS available and can never be marked full. ' +
+      'Dates are YYYY-MM-DD in Malaysia time. If unsure which date the owner means, first call with no arguments: ' +
+      'it returns today and the next 7 days with their weekday names.',
+    input_schema: {
+      type: 'object' as const,
+      properties: {
+        full: { type: 'array', items: { type: 'string' }, description: 'Days to mark FULL, e.g. ["2026-12-19"].' },
+        open: { type: 'array', items: { type: 'string' }, description: 'Days to OPEN again.' },
+      },
     },
   },
   {
@@ -104,6 +121,33 @@ export async function runShopTool(name: string, input: any): Promise<string> {
       await setSetting('orders_open', open)
       await log(open ? 'Online orders opened' : 'Online orders closed', { open })
       return JSON.stringify({ status: 'updated', orders_open: open, tell_user: open ? 'Orders are open on the page now.' : 'The page now says fully booked; nobody can order until you open it again.' })
+    }
+
+    if (name === 'shop_delivery_days') {
+      const today = myToday()
+      const settings = await getSettings()
+      const norm = (v: unknown) => String(v ?? '').trim().toLowerCase()
+      const ok = (d: string) => isIsoDate(d) && d >= today
+      const add: string[] = (Array.isArray(input?.full) ? input.full : []).map(norm)
+      const del = new Set<string>((Array.isArray(input?.open) ? input.open : []).map(norm))
+      if ([...add, ...del].includes(ASAP)) return JSON.stringify({ status: 'error', message: 'ASAP is always available — it can never be blocked. Mark specific dates instead.' })
+      const bad = [...add, ...del].filter(d => !ok(d))
+      if (bad.length) return JSON.stringify({ status: 'error', message: `Not a usable date: ${bad.join(', ')}. Use YYYY-MM-DD from today (${today}) on.` })
+      let full = settings.full_days
+      if (add.length || del.size) {
+        full = cleanFull([...full.filter(d => !del.has(d)), ...add.filter(d => !del.has(d))], today)
+        await setSetting('full_days', full)
+        const nice = (d: string) => dayLabel(d)
+        await log(`Delivery days — full: ${add.map(nice).join(', ') || '—'}; open: ${[...del].map(nice).join(', ') || '—'}`, { full: add, open: [...del] })
+      }
+      const win = deliveryWindow(today)
+      return JSON.stringify({
+        status: add.length || del.size ? 'updated' : 'ok', today: `${today} (${dayLabel(today)})`,
+        asap: 'always open',
+        next_7_days: win.map(d => ({ date: d, day: dayLabel(d), status: full.includes(d) ? 'FULL' : 'open' })),
+        later_full_days: full.filter(d => !win.includes(d)).map(d => `${d} (${dayLabel(d)})`),
+        tell_user: add.length || del.size ? 'Say it is live on the order page now; list the full days.' : undefined,
+      })
     }
 
     if (name === 'shop_orders') {
