@@ -63,6 +63,63 @@ export const SHOP_TOOLS = [
     },
   },
   {
+    name: 'draft_quote',
+    description:
+      'Draft a QUOTATION or INVOICE PDF for a customer (corporate / bulk / gift orders). Uses MENU prices and the standard ' +
+      'order discounts only (5% above RM250, 10% above RM350, 15% above RM500). It looks the customer up in the customer ' +
+      'list by name/phone: an existing customer\'s phone + address are filled in automatically and the delivery fee is worked ' +
+      'out from the address — so just pass the name the owner said (no need to ask for phone/address first). If several ' +
+      'customers match it returns candidates: ask the owner which one, then call again with that phone. It is only a DRAFT: the ' +
+      'owner gets it in Telegram with ✅ Confirm & send (opens WhatsApp to the customer, owner presses send) / ✏️ Amend / ❌ Discard. Use for "quote 20 Taster for ABC Sdn Bhd", "invoice Mei Ling 5 Royale", ' +
+      '"quotation for Encik Ali, 10 royale + 10 black thorn, deliver to Bangsar". If a delivery address is given the fee is ' +
+      'worked out from the distance. Product names: royale, taster, musangking, blackthorn, passionfruit, honey.',
+    input_schema: {
+      type: 'object' as const,
+      properties: {
+        kind: { type: 'string', enum: ['quote', 'invoice'], description: 'quote (default) or invoice.' },
+        customer: { type: 'string', description: 'Contact person name (or the company if no person given).' },
+        company: { type: 'string', description: 'Optional company name.' },
+        phone: { type: 'string', description: 'Optional phone for the WhatsApp link.' },
+        address: { type: 'string', description: 'Optional delivery address (the fee is worked out from it).' },
+        items: {
+          type: 'array', description: 'Products and quantities.',
+          items: { type: 'object', properties: { product: { type: 'string' }, qty: { type: 'number' } }, required: ['product', 'qty'] },
+        },
+        delivery_fee: { type: 'number', description: 'Only if the owner states the delivery fee (0 = free delivery).' },
+        extra_discount_pct: { type: 'number', description: 'ONLY if the owner explicitly asked for an extra discount in this conversation. Never offer one yourself.' },
+        notes: { type: 'string', description: 'Optional note printed on the document (e.g. "Year-end staff gifts").' },
+        new_customer: { type: 'boolean', description: 'true only if the owner says this is a NEW customer (skips the customer-list lookup).' },
+      },
+      required: ['customer', 'items'],
+    },
+  },
+  {
+    name: 'amend_quote',
+    description: 'Change a draft quotation/invoice (after the owner tapped ✏️ Amend, or says "change Q-2026-003 …"). Pass ONLY what changes. ' +
+      'items are CHANGES: {product, qty} sets that product\'s quantity (qty 0 removes it; a new product is added); untouched items stay. ' +
+      'A new address re-works-out the delivery fee. The owner gets the updated draft with the same ✅ / ✏️ / ❌ buttons.',
+    input_schema: {
+      type: 'object' as const,
+      properties: {
+        code: { type: 'string', description: 'The document number, e.g. Q-2026-003.' },
+        items: { type: 'array', items: { type: 'object', properties: { product: { type: 'string' }, qty: { type: 'number' } }, required: ['product', 'qty'] } },
+        customer: { type: 'string', description: 'Only if switching to a different customer (they are looked up again).' },
+        company: { type: 'string' }, phone: { type: 'string' }, address: { type: 'string' },
+        delivery_fee: { type: 'number', description: 'Owner\'s own fee (0 = free).' },
+        extra_discount_pct: { type: 'number', description: 'ONLY if the owner explicitly asked. 0 removes it.' },
+        notes: { type: 'string' },
+        new_customer: { type: 'boolean' },
+      },
+      required: ['code'],
+    },
+  },
+  {
+    name: 'quote_to_invoice',
+    description: 'Turn an APPROVED quotation (e.g. Q-2026-003) into an invoice DRAFT with the same items and prices; the owner approves it again. ' +
+      'Use for "ABC confirmed Q-2026-003, send invoice".',
+    input_schema: { type: 'object' as const, properties: { code: { type: 'string', description: 'The quotation number.' } }, required: ['code'] },
+  },
+  {
     name: 'shop_orders',
     description: 'List recent online orders with status (waiting for payment / paid / needs your check / delivered). ' +
       'Use for "any new orders?", "orders today", "who hasn\'t paid?".',
@@ -148,6 +205,47 @@ export async function runShopTool(name: string, input: any): Promise<string> {
         later_full_days: full.filter(d => !win.includes(d)).map(d => `${d} (${dayLabel(d)})`),
         tell_user: add.length || del.size ? 'Say it is live on the order page now; list the full days.' : undefined,
       })
+    }
+
+    if (name === 'draft_quote') {
+      const { draftDoc, sendDocForApproval } = await import('./shop-docs')
+      const r = await draftDoc({
+        kind: input?.kind === 'invoice' ? 'invoice' : 'quote',
+        customer: input?.customer, company: input?.company, phone: input?.phone, address: input?.address,
+        items: Array.isArray(input?.items) ? input.items : [],
+        delivery_fee: typeof input?.delivery_fee === 'number' ? input.delivery_fee : null,
+        extra_discount_pct: Number(input?.extra_discount_pct) || 0, notes: input?.notes, new_customer: input?.new_customer === true,
+      })
+      if (!r.ok) return JSON.stringify({ status: 'error', message: r.error, candidates: r.candidates })
+      await sendDocForApproval(r.doc)
+      return JSON.stringify({ status: 'proposed', zone: 'yellow', code: r.doc.code, total: r.doc.pricing.total, sent_buttons: true,
+        existing_customer: !!r.doc.customer_id, has_phone: !!r.doc.phone,
+        tell_user: `Draft ${r.doc.code} is above — tap ✅ Confirm & send to open WhatsApp, or ✏️ Amend. Nothing has gone to the customer yet.` })
+    }
+
+    if (name === 'amend_quote') {
+      const { amendDoc, sendDocForApproval } = await import('./shop-docs')
+      const ch: any = {}
+      for (const k of ['customer', 'company', 'phone', 'address', 'notes']) if (typeof input?.[k] === 'string' && input[k].trim()) ch[k] = input[k]
+      for (const k of ['delivery_fee', 'extra_discount_pct']) if (typeof input?.[k] === 'number') ch[k] = input[k]
+      if (Array.isArray(input?.items)) ch.items = input.items
+      if (input?.new_customer === true) ch.new_customer = true
+      const r = await amendDoc(String(input?.code || ''), ch)
+      if (!r.ok) return JSON.stringify({ status: 'error', message: r.error, candidates: r.candidates })
+      await sendDocForApproval(r.doc, { amended: true })
+      return JSON.stringify({ status: 'proposed', zone: 'yellow', code: r.doc.code, total: r.doc.pricing.total, sent_buttons: true,
+        tell_user: `Updated ${r.doc.code} is above — check it, then ✅ Confirm & send.` })
+    }
+
+    if (name === 'quote_to_invoice') {
+      const { getDoc, invoiceFromQuote, sendDocForApproval } = await import('./shop-docs')
+      const q = await getDoc(String(input?.code || '').trim())
+      if (!q || q.kind !== 'quote') return JSON.stringify({ status: 'not_found', message: `No quotation "${input?.code}".` })
+      if (q.status !== 'approved') return JSON.stringify({ status: 'error', message: `${q.code} isn't approved yet — approve the quote first.` })
+      const r = await invoiceFromQuote(q.id)
+      if (!r.ok) return JSON.stringify({ status: 'error', message: r.error })
+      await sendDocForApproval(r.doc)
+      return JSON.stringify({ status: 'proposed', zone: 'yellow', code: r.doc.code, sent_buttons: true, tell_user: `Invoice draft ${r.doc.code} sent above — tap ✅ to approve.` })
     }
 
     if (name === 'shop_orders') {
