@@ -16,7 +16,7 @@ import { mapsReady, readQuote } from './shop-maps'
 
 export type Variant = { key: string; label: string; price: number; units?: number }
 export type Product = {
-  id: string; name: string; description: string; image_url: string | null; emoji: string
+  id: string; name: string; description: string; image_url: string | null; gallery: string[] | null; emoji: string
   unit: string; sort: number; active: boolean; in_stock: boolean; stock: number | null
   price: number; variants: Variant[] | null; tiers: number[] | null; max_qty: number; updated_at: string
 }

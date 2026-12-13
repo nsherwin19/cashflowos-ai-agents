@@ -1,5 +1,6 @@
 'use client'
 import { useEffect, useMemo, useRef, useState } from 'react'
+import { createPortal } from 'react-dom'
 import { priceOrder, pricingRows, type DiscountTier, type Pricing } from '@/lib/shop-pricing'
 import { ASAP, ASAP_DAYS, ASAP_LABEL, dayLabel, deliveryWindow } from '@/lib/shop-dates'
 
@@ -7,7 +8,7 @@ import { ASAP, ASAP_DAYS, ASAP_LABEL, dayLabel, deliveryWindow } from '@/lib/sho
 // Stock refreshes every few seconds, so sold-out items lock out live.
 
 export type ShopItem = {
-  id: string; name: string; description: string; image: string | null; emoji: string; unit: string
+  id: string; name: string; description: string; image: string | null; images?: string[]; emoji: string; unit: string
   price: number; variants: { key: string; label: string; price: number; units?: number }[] | null
   tiers: number[] | null; max: number; soldOut: boolean; left: number | null
 }
@@ -199,7 +200,7 @@ export default function OrderApp({ items: initial, open: initialOpen, announceme
                 return (
                   <article key={it.id} className={`shop-item${it.soldOut ? ' sold' : ''}`}>
                     <div className="shop-img">
-                      {it.image ? <img src={it.image} alt={it.name} loading="lazy" /> : <span>{it.emoji}</span>}
+                      <Photos srcs={it.images?.length ? it.images : it.image ? [it.image] : []} name={it.name} emoji={it.emoji} />
                       {it.soldOut && <b className="shop-badge">Sold out</b>}
                       {!it.soldOut && it.left !== null && <b className="shop-badge low">Only {it.left} left</b>}
                     </div>
@@ -512,5 +513,58 @@ function DurianSticker({ inline }: { inline?: boolean }) {
       {!inline && <g><rect x="3" y="40" width="42" height="11" rx="5.5" fill="#e53935" stroke="#fff" strokeWidth="1.5" />
         <text x="24" y="48.3" textAnchor="middle" fontSize="7.2" fontWeight="800" fill="#fff" fontFamily="system-ui, sans-serif" letterSpacing=".4">SOLD OUT</text></g>}
     </svg>
+  )
+}
+
+// Swipeable product photos: swipe the thumbnail, dots show where you are; tap to open full screen.
+function Photos({ srcs, name, emoji }: { srcs: string[]; name: string; emoji: string }) {
+  const [at, setAt] = useState(0)
+  const [big, setBig] = useState<number | null>(null)
+  const strip = useRef<HTMLDivElement>(null)
+  const bigStrip = useRef<HTMLDivElement>(null)
+  const onScroll = (el: HTMLDivElement | null, set: (i: number) => void) => {
+    if (el) set(Math.round(el.scrollLeft / Math.max(1, el.clientWidth)))
+  }
+  const go = (el: HTMLDivElement | null, i: number) => el?.scrollTo({ left: i * el.clientWidth, behavior: 'smooth' })
+  useEffect(() => {
+    if (big === null) return
+    const el = bigStrip.current
+    if (el) el.scrollLeft = big * el.clientWidth
+    const esc = (e: KeyboardEvent) => { if (e.key === 'Escape') setBig(null) }
+    window.addEventListener('keydown', esc)
+    document.body.style.overflow = 'hidden'
+    return () => { window.removeEventListener('keydown', esc); document.body.style.overflow = '' }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [big === null])
+  if (!srcs.length) return <span>{emoji}</span>
+  return (
+    <>
+      <div className="shop-photos" ref={strip} onScroll={() => onScroll(strip.current, setAt)}>
+        {srcs.map((s, i) => (
+          <button key={s} type="button" className="shop-photo" onClick={() => setBig(i)} aria-label={`View ${name} photo ${i + 1} of ${srcs.length}`}>
+            <img src={s} alt={`${name} ${i + 1}`} loading={i ? 'lazy' : 'eager'} draggable={false} />
+          </button>
+        ))}
+      </div>
+      {srcs.length > 1 && (
+        <div className="shop-dots" aria-hidden>
+          {srcs.map((s, i) => <i key={s} className={i === at ? 'on' : ''} onClick={() => go(strip.current, i)} />)}
+        </div>
+      )}
+      {big !== null && createPortal(
+        <div className="shop-lightbox" role="dialog" aria-label={`${name} photos`} onClick={() => setBig(null)}>
+          <div className="shop-lb-strip" ref={bigStrip} onScroll={() => onScroll(bigStrip.current, setBig)} onClick={e => e.stopPropagation()}>
+            {srcs.map((s, i) => <div key={s} className="shop-lb-slide"><img src={s} alt={`${name} ${i + 1}`} draggable={false} /></div>)}
+          </div>
+          {srcs.length > 1 && <>
+            <button type="button" className="shop-lb-nav prev" aria-label="Previous photo" disabled={big === 0} onClick={e => { e.stopPropagation(); go(bigStrip.current, big - 1) }}>‹</button>
+            <button type="button" className="shop-lb-nav next" aria-label="Next photo" disabled={big === srcs.length - 1} onClick={e => { e.stopPropagation(); go(bigStrip.current, big + 1) }}>›</button>
+            <div className="shop-lb-count">{big + 1} / {srcs.length}</div>
+          </>}
+          <button type="button" className="shop-lb-close" aria-label="Close photos" onClick={() => setBig(null)}>✕</button>
+        </div>,
+        document.body,
+      )}
+    </>
   )
 }
