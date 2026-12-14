@@ -2,7 +2,7 @@ import { supabase } from '@/lib/supabase'
 import { requireOwner, type AppUser } from '@/lib/users'
 import { accessSet, GRANTABLE } from '@/lib/perms'
 import Stat from '@/app/_components/Stat'
-import { AddPerson, PersonCard, TestBriefButton, type PersonView } from './AdminClient'
+import { AddPerson, PersonCard, TestBriefButton, BotAddress, type PersonView } from './AdminClient'
 
 export const dynamic = 'force-dynamic'
 
@@ -68,6 +68,7 @@ export default async function Admin({ searchParams }: { searchParams: Promise<{ 
       <h1 className="ph">Admin</h1>
       <p className="cap">Who can log in, what each person can use, and who changed what.</p>
       {me.role === 'owner' ? <TestBriefButton /> : null}
+      {me.role === 'owner' ? <BotAddress /> : null}
 
       <div className="grid">
         <Stat label="People" value={people.length} ico="👥" />

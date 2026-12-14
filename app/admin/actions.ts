@@ -154,3 +154,44 @@ export async function sendTestBrief(): Promise<AdminResult> {
       : { ok: false, message: 'Telegram did not accept it — check the bot token / OWNER_CHAT_ID.' }
   } catch (e) { return fail(e) }
 }
+
+// 🤖 Telegram bot address — which web address Telegram delivers bot messages to.
+// The bot token never leaves the server; only the address is shown.
+export async function checkBotAddress(): Promise<AdminResult> {
+  try {
+    const me = await requireOwner()
+    if (me.role !== 'owner') return { ok: false, message: 'Owner only.' }
+    const token = process.env.TELEGRAM_BOT_TOKEN?.trim()
+    if (!token) return { ok: false, message: 'TELEGRAM_BOT_TOKEN is not set.' }
+    const res = await fetch(`https://api.telegram.org/bot${token}/getWebhookInfo`)
+    const body = await res.json().catch(() => ({}))
+    if (!body.ok) return { ok: false, message: `Telegram said no: ${body.description ?? res.status}` }
+    const r = body.result ?? {}
+    const here = `${await baseUrl()}/api/telegram`
+    const url: string = r.url || '(not set)'
+    const err = r.last_error_message ? ` Last error: ${r.last_error_message}.` : ''
+    return { ok: true, message: `Bot points to: ${url}${url === here ? ' ✅ (this address)' : ` — not this address (${here}).`}${err}` }
+  } catch (e) { return fail(e) }
+}
+
+export async function pointBotHere(): Promise<AdminResult> {
+  try {
+    const me = await requireOwner()
+    if (me.role !== 'owner') return { ok: false, message: 'Owner only.' }
+    const token = process.env.TELEGRAM_BOT_TOKEN?.trim()
+    const secret = process.env.TELEGRAM_WEBHOOK_SECRET?.trim()
+    if (!token || !secret) return { ok: false, message: 'TELEGRAM_BOT_TOKEN or TELEGRAM_WEBHOOK_SECRET is not set.' }
+    const base = await baseUrl()
+    if (!base.startsWith('https://')) return { ok: false, message: `Open the app on its live address first (this is ${base}).` }
+    const url = `${base}/api/telegram`
+    const res = await fetch(`https://api.telegram.org/bot${token}/setWebhook`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ url, secret_token: secret }),
+    })
+    const body = await res.json().catch(() => ({}))
+    if (!body.ok) return { ok: false, message: `Telegram said no: ${body.description ?? res.status}` }
+    await logActivity(me, 'bot.webhook', `Pointed the Telegram bot to ${url}`)
+    return { ok: true, message: `Done — the bot now talks to ${url}. Send it a message to test.` }
+  } catch (e) { return fail(e) }
+}

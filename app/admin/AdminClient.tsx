@@ -1,6 +1,6 @@
 'use client'
 import { useState, useTransition } from 'react'
-import { createPerson, updateAccess, setActive, newPasswordLink, setBriefPrefs, sendTestBrief, type AdminResult } from './actions'
+import { createPerson, updateAccess, setActive, newPasswordLink, setBriefPrefs, sendTestBrief, checkBotAddress, pointBotHere, type AdminResult } from './actions'
 
 export type PersonView = {
   id: number
@@ -250,6 +250,31 @@ export function TestBriefButton() {
     <div style={{ margin: '0 0 14px' }}>
       <button className="btn" disabled={pending} onClick={() => start(async () => setResult(await sendTestBrief()))}>
         {pending ? 'Sending…' : '🧪 Send test brief now'}
+      </button>
+      {result ? <p className={result.ok ? 'note ok' : 'note err'}>{result.message}</p> : null}
+    </div>
+  )
+}
+
+// Owner-only: see where the Telegram bot sends messages, and move it to the
+// address you're on right now (e.g. after renaming the app's web address).
+export function BotAddress() {
+  const [result, setResult] = useState<AdminResult | null>(null)
+  const [pending, start] = useTransition()
+  return (
+    <div style={{ margin: '0 0 14px' }}>
+      <button className="btn ghost" disabled={pending} onClick={() => start(async () => setResult(await checkBotAddress()))}>
+        🤖 Check bot address
+      </button>{' '}
+      <button
+        className="btn ghost"
+        disabled={pending}
+        onClick={() => {
+          if (!confirm('Point the Telegram bot to the address you are on now?')) return
+          start(async () => setResult(await pointBotHere()))
+        }}
+      >
+        📍 Point bot to this address
       </button>
       {result ? <p className={result.ok ? 'note ok' : 'note err'}>{result.message}</p> : null}
     </div>
