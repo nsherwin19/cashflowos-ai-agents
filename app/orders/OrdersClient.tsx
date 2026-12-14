@@ -124,7 +124,7 @@ export function ShopSettingsForm({ s }: { s: Cfg }) {
       <label className="ss-row"><span><b>Order discounts</b> — one per line: <code>above RM = % off</code> (whole order, before delivery)</span>
         <textarea name="discount_tiers" rows={3} defaultValue={s.discount_tiers.map(t => `${t.over} = ${t.pct}`).join('\n')} /></label>
       <div className="ss-grid">
-        <label className="ss-row"><span><b>Promo code</b></span><input name="promo_code" defaultValue={s.promo?.code ?? ''} placeholder="e.g. DURYUANVIP" /></label>
+        <label className="ss-row"><span><b>Promo code</b></span><input name="promo_code" defaultValue={s.promo?.code ?? ''} placeholder="e.g. a secret word" /></label>
         <label className="ss-row"><span><b>Extra % off</b></span><input name="promo_pct" inputMode="decimal" defaultValue={s.promo?.pct ?? 5} /></label>
         <label className="ss-row check"><input type="checkbox" name="promo_active" defaultChecked={s.promo?.active ?? false} /> <span>Code works</span></label>
       </div>

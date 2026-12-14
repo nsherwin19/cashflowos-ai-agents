@@ -18,7 +18,7 @@ Source: ChatGPT shared chat "Create durian AI agent" (Nov–Dec 2026). Final dec
 | Pulasan | RM15/kg |
 | Rambutan | RM10/kg |
 
-Promo DURYUANVIP is SECRET: never shown on the page or in public posts; only customers messaged by the owner get it. Keyed in at checkout; stacks on top of the order-value discount.
+The promo code is SECRET (kept only in Orders → Shop settings, never in this repo): never shown on the page or in public posts; only customers messaged by the owner get it. Keyed in at checkout; stacks on top of the order-value discount.
 
 ## Products (original ChatGPT menu — superseded prices)
 | Product | Size | Price |
