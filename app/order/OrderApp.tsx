@@ -68,15 +68,16 @@ export default function OrderApp({ items: initial, open: initialOpen, announceme
   const [placed, setPlaced] = useState<Placed | null>(null)
   const top = useRef<HTMLDivElement>(null)
 
-  // Came back after placing an order? Go straight to the payment step.
+  // Refreshing or reopening the link always starts a fresh order page. If they left an
+  // order unpaid, show a small reminder with a link to pay it (never trap them on payment).
+  const [unpaid, setUnpaid] = useState<{ code: string; token: string; total: number } | null>(null)
   useEffect(() => {
     try {
       const s = JSON.parse(localStorage.getItem(SAVED) || 'null')
       if (s?.code && Date.now() - s.at < 3 * 86400_000) {
-        // Only resume if the order still exists and is still waiting for payment.
         fetch(`/api/shop/order?code=${encodeURIComponent(s.code)}&t=${encodeURIComponent(s.token)}`, { cache: 'no-store' })
           .then(r => r.json()).then(d => {
-            if (d.ok && d.status === 'awaiting_payment') { setPlaced(s); setStep(3) }
+            if (d.ok && d.status === 'awaiting_payment') setUnpaid({ code: s.code, token: s.token, total: s.total })
             else localStorage.removeItem(SAVED)
           }).catch(() => {})
       } else localStorage.removeItem(SAVED)
@@ -148,7 +149,29 @@ export default function OrderApp({ items: initial, open: initialOpen, announceme
     })
   }
 
-  const go = (s: 1 | 2 | 3) => { setStep(s); setErr(''); top.current?.scrollIntoView({ behavior: 'smooth' }) }
+  const go = (s: 1 | 2 | 3, push = true) => {
+    setStep(s); setErr('')
+    if (push && typeof window !== 'undefined') history.pushState({ ...history.state, shopStep: s }, '') // keep Next.js's own state, or Back reloads
+    top.current?.scrollIntoView({ behavior: 'smooth' })
+  }
+  // Phone/browser Back: payment → fresh order page, delivery → basket.
+  const cartRef = useRef(cart); cartRef.current = cart
+  const placedRef = useRef(placed); placedRef.current = placed
+  useEffect(() => {
+    history.replaceState({ ...history.state, shopStep: 1 }, '')
+    const onPop = (e: PopStateEvent) => {
+      const want = Number(e.state?.shopStep) || 1
+      if (placedRef.current && want < 3) {
+        const p = placedRef.current
+        setUnpaid({ code: p.code, token: p.token, total: p.total }); setPlaced(null); go(1, false); return
+      }
+      if (want === 3 && !placedRef.current) { go(1, false); return }
+      if (want === 2 && !cartRef.current.length) { go(1, false); return }
+      go(want as 1 | 2 | 3, false)
+    }
+    window.addEventListener('popstate', onPop)
+    return () => window.removeEventListener('popstate', onPop)
+  }, [])
 
   async function placeOrder(e: React.FormEvent) {
     e.preventDefault()
@@ -172,7 +195,7 @@ export default function OrderApp({ items: initial, open: initialOpen, announceme
       const p: Pricing = d.pricing
       const saved = { code: d.code, token: d.token, total: d.total, lines: lines.map(l => ({ label: l.label, qty: l.qty, total: l.total })), extras: p ? pricingRows(p) : [], feeToConfirm: p ? p.delivery_fee === null : false, at: Date.now() }
       localStorage.setItem(SAVED, JSON.stringify(saved))
-      setPlaced(saved); setCart([]); go(3)
+      setPlaced(saved); setUnpaid(null); setCart([]); go(3)
     } catch { setErr('Couldn’t reach us — check your connection and try again.') }
     finally { setBusy(false) }
   }
@@ -191,6 +214,13 @@ export default function OrderApp({ items: initial, open: initialOpen, announceme
             {announcement ? <p className="shop-sub">{announcement}</p> : null}
             {!open && <div className="shop-closed">🌙 Orders are closed right now — we’re fully booked. Check back soon!</div>}
             {notice && <div className="shop-notice">{notice}</div>}
+            {unpaid && !placed && (
+              <div className="shop-unpaid">
+                <span>🧾 You have an unpaid order <b>{unpaid.code}</b> ({rm(unpaid.total)}).</span>
+                <a href={`/order/${encodeURIComponent(unpaid.code)}?t=${encodeURIComponent(unpaid.token)}`}>Pay now →</a>
+                <button type="button" aria-label="Dismiss" onClick={() => setUnpaid(null)}>✕</button>
+              </div>
+            )}
             {tiers.length ? <div className="shop-tiers">🎁 Order discounts: {[...tiers].sort((a, b) => a.over - b.over).map(t => `${t.pct}% off above ${rm(t.over)}`).join(' · ')}</div> : null}
 
             <div className="shop-list">

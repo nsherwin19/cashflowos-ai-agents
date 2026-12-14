@@ -1136,3 +1136,10 @@ body.bare { background: var(--navy); }
 .share-item { display: flex; align-items: center; gap: 10px; width: 100%; padding: 9px 8px; border: 0; border-radius: 8px; background: transparent; color: var(--ink); font: inherit; font-size: 14px; text-align: left; cursor: pointer; }
 .share-item:hover { background: var(--soft); }
 .share-note { margin: 6px 6px 2px; font-size: 12px; color: var(--mint-deep); }
+
+/* Unpaid-order reminder (order page, step 1) */
+.shop-unpaid { display: flex; align-items: center; gap: 8px; margin: 0 0 12px; padding: 10px 12px; border-radius: 14px; background: #FFF1D6; border: 1px solid #F2C46B; color: #5A4430; font-size: 13.5px; }
+.shop-unpaid span { flex: 1; min-width: 0; }
+.shop-unpaid a { font-weight: 800; color: #8A5A00; text-decoration: none; white-space: nowrap; }
+.shop-unpaid button { border: 0; background: none; color: #A08A74; font-size: 15px; cursor: pointer; padding: 2px 4px; }
+a.shop-back { width: fit-content; }

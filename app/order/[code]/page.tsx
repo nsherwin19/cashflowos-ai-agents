@@ -29,6 +29,7 @@ export default async function OrderStatus({ params, searchParams }: { params: Pr
           initialStatus={order.status} statusLabel={STATUS_LABEL[order.status] || order.status}
           hasQr={!!settings.qr_path} payee={settings.payee_name}
         />
+        <a className="shop-back" href="/order">← Back to the shop</a>
       </div>
     </div>
   )

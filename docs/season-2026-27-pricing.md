@@ -5,7 +5,22 @@ Source: ChatGPT shared chat "Create durian AI agent" (Nov–Dec 2026). Final dec
 ## Season
 - First harvest ~7–13 Dec 2026, about 6 weeks, ends mid–late Jan 2027.
 
-## Products (final approved menu, both pages approved)
+## Live prices (owner-confirmed 14 Dec 2026 — these replace the ChatGPT numbers below)
+| SKU | Price |
+|---|---|
+| The Royale 1 kg | RM128 |
+| The Taster 500 g | RM70 |
+| Musang King 500 g | RM100 |
+| Black Thorn 500 g | RM138 |
+| Golden Passionfruit | RM25/kg |
+| Buzzy Honey | RM20/bottle |
+| Mangosteen | RM15/kg |
+| Pulasan | RM15/kg |
+| Rambutan | RM10/kg |
+
+Promo DURYUANVIP is SECRET: never shown on the page or in public posts; only customers messaged by the owner get it. Keyed in at checkout; stacks on top of the order-value discount.
+
+## Products (original ChatGPT menu — superseded prices)
 | Product | Size | Price |
 |---|---|---|
 | The Royale — Signature Orchard Mix | 1 kg | RM108 |
