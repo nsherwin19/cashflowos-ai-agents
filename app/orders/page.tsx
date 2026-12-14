@@ -7,7 +7,8 @@ import { pricingRows } from '@/lib/shop-pricing'
 import { mapsReady } from '@/lib/shop-maps'
 import Stat from '@/app/_components/Stat'
 import { myToday } from '@/lib/shop-dates'
-import { OrderActions, StockRow, ShopSettingsForm, CopyLink } from './OrdersClient'
+import { OrderActions, StockRow, ShopSettingsForm, CopyLink, NotifyList } from './OrdersClient'
+import { listSignups, openMessage, signupWaLink } from '@/lib/shop-notify'
 
 export const dynamic = 'force-dynamic'
 
@@ -24,10 +25,14 @@ export default async function Orders({ searchParams }: { searchParams: Promise<{
   const filter = FILTERS.find(x => x.key === f) ?? FILTERS[0]
   let q = supabase.from('shop_orders').select('*').order('created_at', { ascending: false }).limit(100)
   if (filter.statuses.length) q = q.in('status', filter.statuses)
-  const [{ data }, products, settings, counts] = await Promise.all([
+  const [{ data }, products, settings, counts, signups] = await Promise.all([
     q, getProducts(true), getSettings(),
     supabase.from('shop_orders').select('status,total,created_at').gte('created_at', new Date(Date.now() - 30 * 86400_000).toISOString()),
+    listSignups(),
   ])
+  const day = (iso: string) => new Date(iso).toLocaleDateString('en-GB', { timeZone: 'Asia/Kuala_Lumpur', day: 'numeric', month: 'short' })
+  const notifyRows = signups.map(x => ({ id: x.id, name: x.name, phone: x.phone, wa_id: x.wa_id, when: day(x.created_at), notified: x.notified_at ? day(x.notified_at) : null, wa: signupWaLink(x) }))
+  const waitingN = notifyRows.filter(r => !r.notified).length
   const orders = (data ?? []).map(o => ({ ...o, total: Number(o.total) })) as Order[]
   const receipts = await Promise.all(orders.map(o => signedUrl(o.receipt_path)))
   const c = counts.data ?? []
@@ -99,6 +104,10 @@ export default async function Orders({ searchParams }: { searchParams: Promise<{
           ))}
         </div>
       )}
+
+      <h2 className="ph2" id="to-notify">🔔 To notify {waitingN ? `(${waitingN} waiting)` : ''}</h2>
+      <p className="cap">People who tapped “Notify me” on the off-season page. When the gate opens, tell Apple <i>“blast the notify list”</i> — or copy the numbers into a WhatsApp broadcast list here, then mark them as messaged.</p>
+      <NotifyList rows={notifyRows} message={openMessage()} />
 
       <h2 className="ph2">Stock on the shop</h2>
       <p className="cap">Changes go live on the order page within seconds. “Left” counts down by itself as people order; leave it empty for no limit.</p>

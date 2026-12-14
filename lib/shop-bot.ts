@@ -3,6 +3,8 @@ import { supabase } from './supabase'
 import { rm } from './records'
 import { findProduct, getProducts, getSettings, setSetting, soldOut, updateProduct, STATUS_LABEL } from './shop'
 import { ASAP, cleanFull, dayLabel, deliveryWindow, isIsoDate, myToday } from './shop-dates'
+import { esc, notifyOwner } from './shop'
+import { listSignups, markNotified, openMessage, signupWaLink } from './shop-notify'
 
 // Apple's SHOP hands: change stock/prices, open/close orders, look at orders.
 // Stock changes go live on the public order page straight away (it re-checks
@@ -118,6 +120,23 @@ export const SHOP_TOOLS = [
     description: 'Turn an APPROVED quotation (e.g. Q-2026-003) into an invoice DRAFT with the same items and prices; the owner approves it again. ' +
       'Use for "ABC confirmed Q-2026-003, send invoice".',
     input_schema: { type: 'object' as const, properties: { code: { type: 'string', description: 'The quotation number.' } }, required: ['code'] },
+  },
+  {
+    name: 'shop_notify_list',
+    description:
+      'The "TO NOTIFY" list: people who tapped "Notify me" on the off-season page (name + phone and/or WhatsApp ID). ' +
+      'action "blast" when the owner says "blast the notify list", "tell everyone the gate is open", "message the people waiting": ' +
+      'it sends the owner, in this chat, the ready opening message plus one WhatsApp button per person and the numbers to paste into a WhatsApp broadcast list. ' +
+      'It never messages customers itself. action "count" for "how many signed up?". action "mark_messaged" only AFTER the owner says they have sent it. ' +
+      'Optional message = the owner\'s own wording for the blast.',
+    input_schema: {
+      type: 'object' as const,
+      properties: {
+        action: { type: 'string', enum: ['count', 'blast', 'mark_messaged'] },
+        message: { type: 'string', description: 'Custom blast text (optional). Default: the gate-is-open message with the shop link.' },
+      },
+      required: ['action'],
+    },
   },
   {
     name: 'shop_orders',
@@ -254,6 +273,35 @@ export async function runShopTool(name: string, input: any): Promise<string> {
       if (!r.ok) return JSON.stringify({ status: 'error', message: r.error })
       await sendDocForApproval(r.doc)
       return JSON.stringify({ status: 'proposed', zone: 'yellow', code: r.doc.code, sent_buttons: true, tell_user: `Invoice draft ${r.doc.code} sent above — tap ✅ to approve.` })
+    }
+
+    if (name === 'shop_notify_list') {
+      const waiting = await listSignups(true)
+      const action = String(input?.action || 'count')
+      if (action === 'mark_messaged') {
+        const n = await markNotified('all')
+        await log(`Marked ${n} notify-me sign-ups as messaged`, { count: n })
+        return JSON.stringify({ status: 'updated', marked: n, tell_user: `Say ${n} people are marked as messaged; new sign-ups will still be collected.` })
+      }
+      if (action !== 'blast') {
+        return JSON.stringify({ status: 'ok', waiting: waiting.length, with_phone: waiting.filter(w => w.phone).length, whatsapp_id_only: waiting.filter(w => !w.phone).length,
+          names: waiting.slice(0, 30).map(w => w.name), tell_user: 'Say how many are waiting; they can say "blast the notify list" when the gate opens. The full list is in Orders → To notify.' })
+      }
+      if (!waiting.length) return JSON.stringify({ status: 'ok', waiting: 0, tell_user: 'Nobody is waiting on the notify list right now.' })
+      const custom = String(input?.message || '').trim().slice(0, 600)
+      const textFor = (n: string) => custom ? custom.replace(/\{name\}/gi, n.split(/\s+/)[0]) : openMessage(n)
+      const lines = waiting.map((w, i) => `${i + 1}. <b>${esc(w.name)}</b> · ${esc(w.phone || '—')}${w.wa_id ? ` · WA ID <code>${esc(w.wa_id)}</code>` : ''}`)
+      const btns = waiting.filter(w => w.phone).slice(0, 40).map(w => [{ text: `💬 ${w.name.slice(0, 28)}`, url: signupWaLink(w, textFor(w.name))! } as any])
+      const idOnly = waiting.filter(w => !w.phone)
+      await notifyOwner(
+        `📣 <b>Gate-open blast — ${waiting.length} waiting</b>\n\n<b>Message</b> (tap a name below — it opens WhatsApp with this ready, just hit send):\n<i>${esc(textFor('there'))}</i>\n\n${lines.join('\n')}` +
+        (idOnly.length ? `\n\n🔎 ${idOnly.length} gave only a WhatsApp ID — search the ID in WhatsApp and paste the message.` : '') +
+        (waiting.length > 40 ? `\n\n➕ Buttons for the first 40; the rest are in Orders → To notify.` : ''),
+        btns,
+      )
+      const nums = waiting.filter(w => w.phone).map(w => w.phone).join('\n')
+      if (nums) await notifyOwner(`📋 <b>Numbers for a WhatsApp broadcast list</b> (copy all):\n<code>${esc(nums)}</code>\n\nℹ️ Broadcasts only reach people who saved your number — the buttons above always work.`)
+      return JSON.stringify({ status: 'sent_to_owner', waiting: waiting.length, tell_user: 'Say the list and ready message are above with one WhatsApp button per person, nothing was sent to customers, and to tell you "mark them messaged" once done.' })
     }
 
     if (name === 'shop_orders') {

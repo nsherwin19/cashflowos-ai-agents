@@ -7,6 +7,7 @@ import { revalidatePath } from 'next/cache'
 import { supabase } from '@/lib/supabase'
 import { requireUser, logActivity } from '@/lib/users'
 import { bookPaid, rejectOrder, setSetting, updateProduct } from '@/lib/shop'
+import { markNotified } from '@/lib/shop-notify'
 
 type Res = { ok: boolean; message?: string }
 const guard = async () => { try { return await requireUser('orders') } catch { return null } }
@@ -95,4 +96,20 @@ export async function saveShopSettings(fd: FormData): Promise<Res> {
   await logActivity(me, 'shop.settings', 'Updated shop settings', {})
   revalidatePath('/orders')
   return { ok: true, message: 'Saved ✓' }
+}
+
+// "To notify" list (sign-ups from the off-season page).
+export async function markSignupsNotified(ids: number[] | 'all'): Promise<Res> {
+  const me = await guard(); if (!me) return { ok: false, message: 'Please log in again.' }
+  const n = await markNotified(ids === 'all' ? 'all' : ids.filter(Number.isInteger).slice(0, 1000))
+  await logActivity(me, 'shop.notify', `Marked ${n} “notify me” sign-up${n === 1 ? '' : 's'} as messaged`, { count: n })
+  revalidatePath('/orders')
+  return { ok: true, message: `${n} marked as messaged ✓` }
+}
+export async function removeSignup(id: number): Promise<Res> {
+  const me = await guard(); if (!me) return { ok: false, message: 'Please log in again.' }
+  const { data } = await supabase.from('shop_notify').delete().eq('id', id).select('name')
+  await logActivity(me, 'shop.notify', `Removed “notify me” sign-up ${data?.[0]?.name ?? '#' + id}`, { id })
+  revalidatePath('/orders')
+  return { ok: true }
 }

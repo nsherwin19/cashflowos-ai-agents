@@ -544,7 +544,8 @@ async function answerWithTools(chatId: number, text: string, apiKey: string): Pr
     `returned status updated in this message. When the owner says a delivery day is full / open again ("Saturday full", ` +
     `"open the 20th"), call shop_delivery_days in THIS message (ASAP is ALWAYS open and can never be blocked) — call it with no arguments first if you need ` +
     `the dates for weekday names. ` +
-    `Use shop_stock to check, shop_orders for "any orders?".\n` +
+    `Use shop_stock to check, shop_orders for "any orders?". For the "notify me" sign-ups from the off-season page use shop_notify_list ` +
+    `("how many signed up?" = count; "blast the notify list" / "tell everyone we\'re open" = blast, which only sends YOU the list and WhatsApp buttons).\n` +
     `QUOTES & INVOICES: for a quotation or invoice ("quote 20 Taster for ABC", "invoice Mei Ling 5 Royale") call draft_quote — pass the customer name as said; it finds existing customers' phone + address itself (if it returns candidates, ask which). ` +
     `When the owner wants changes to a draft (or just tapped ✏️ Amend) call amend_quote with the code and ONLY the changes; ` +
     `when a customer confirms an approved quote call quote_to_invoice. Menu prices and the standard order discounts only — ` +
@@ -613,7 +614,7 @@ async function answerWithTools(chatId: number, text: string, apiKey: string): Pr
             : runBotTool(t.name, t.input, rows)
           console.log(`[CFO] tool ${t.name} ${JSON.stringify(t.input)} → ${out.slice(0, 300)}`)
           for (const mm of out.matchAll(/\/undo-(\d+)/g)) realUndoIds.add(mm[1])
-          if (t.name === 'shop_stock' || t.name === 'shop_orders' || (t.name === 'shop_delivery_days' && !(t.input as any)?.full?.length && !(t.input as any)?.open?.length)) shopLooked = true
+          if (t.name === 'shop_stock' || t.name === 'shop_orders' || t.name === 'shop_notify_list' || (t.name === 'shop_delivery_days' && !(t.input as any)?.full?.length && !(t.input as any)?.open?.length)) shopLooked = true
           if (t.name === 'shop_delivery_days') {
             try {
               const r = JSON.parse(out)

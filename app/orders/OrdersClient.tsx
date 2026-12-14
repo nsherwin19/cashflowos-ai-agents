@@ -2,7 +2,7 @@
 import { useState, useTransition } from 'react'
 import { dayLabel, deliveryWindow } from '@/lib/shop-dates'
 import { useRouter } from 'next/navigation'
-import { cancelOrder, markDelivered, markNotReceived, markPaid, saveProduct, saveShopSettings } from './actions'
+import { cancelOrder, markDelivered, markNotReceived, markPaid, markSignupsNotified, removeSignup, saveProduct, saveShopSettings } from './actions'
 
 export function OrderActions({ id, status }: { id: number; status: string }) {
   const [pending, start] = useTransition()
@@ -142,6 +142,47 @@ export function CopyLink() {
       <button className="btn" onClick={async () => { await navigator.clipboard.writeText(`${window.location.origin}/order`); setDone(true); setTimeout(() => setDone(false), 2000) }}>
         {done ? 'Copied ✓' : '🔗 Copy shop link'}
       </button>
+    </div>
+  )
+}
+
+// "To notify" — people who asked to hear when the orchard gate opens.
+type NotifyRow = { id: number; name: string; phone: string | null; wa_id: string | null; when: string; notified: string | null; wa: string | null }
+export function NotifyList({ rows, message }: { rows: NotifyRow[]; message: string }) {
+  const [pending, start] = useTransition()
+  const [msg, setMsg] = useState('')
+  const [showDone, setShowDone] = useState(false)
+  const router = useRouter()
+  const waiting = rows.filter(r => !r.notified)
+  const shown = showDone ? rows : waiting
+  const copy = async (text: string, what: string) => { try { await navigator.clipboard.writeText(text); setMsg(`${what} copied ✓`) } catch { setMsg('Couldn’t copy — select and copy by hand.') } }
+  const phones = waiting.filter(r => r.phone).map(r => r.phone!).join('\n')
+  return (
+    <div className="panel notify-panel">
+      <div className="nl-tools">
+        <button className="btn" disabled={!phones} onClick={() => copy(phones, `${waiting.filter(r => r.phone).length} numbers`)}>📋 Copy waiting numbers</button>
+        <button className="btn ghost" onClick={() => copy(message, 'Message')}>💬 Copy the message</button>
+        <button className="btn ghost" disabled={!waiting.length || pending} onClick={() => {
+          if (!confirm(`Mark all ${waiting.length} as messaged? Do this after you’ve sent the broadcast.`)) return
+          start(async () => { const r = await markSignupsNotified('all'); setMsg(r.message || (r.ok ? 'Done ✓' : 'Error')); router.refresh() })
+        }}>✅ Mark all as messaged</button>
+        {rows.length > waiting.length && <label className="nl-toggle"><input type="checkbox" checked={showDone} onChange={e => setShowDone(e.target.checked)} /> Show already messaged</label>}
+        {msg && <span className="ord-msg">{msg}</span>}
+      </div>
+      {shown.length === 0 ? <p className="cap" style={{ margin: 0 }}>{rows.length ? 'Everyone on the list has been messaged 🎉' : 'No sign-ups yet. They’ll appear here when visitors tap “Notify me” on the off-season page.'}</p> : (
+        <div className="nl-rows">
+          {shown.map(r => (
+            <div key={r.id} className={`nl-row${r.notified ? ' done' : ''}`}>
+              <div className="nl-who"><b>{r.name}</b><small>{[r.phone, r.wa_id ? `WA ID: ${r.wa_id}` : ''].filter(Boolean).join(' · ')}</small><small>Signed up {r.when}{r.notified ? ` · messaged ${r.notified}` : ''}</small></div>
+              <div className="nl-act">
+                {r.wa ? <a className="btn" href={r.wa} target="_blank" rel="noopener noreferrer">WhatsApp</a> : r.wa_id ? <button className="btn ghost" onClick={() => copy(r.wa_id!, 'WhatsApp ID')}>Copy ID</button> : null}
+                {!r.notified && <button className="btn ghost" disabled={pending} onClick={() => start(async () => { await markSignupsNotified([r.id]); router.refresh() })} title="Mark as messaged">✓</button>}
+                <button className="btn ghost" disabled={pending} title="Remove from the list" onClick={() => { if (confirm(`Remove ${r.name} from the list?`)) start(async () => { await removeSignup(r.id); router.refresh() }) }}>✕</button>
+              </div>
+            </div>
+          ))}
+        </div>
+      )}
     </div>
   )
 }

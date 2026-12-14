@@ -39,10 +39,61 @@ export default function SeasonGate() {
       </div>
 
       <footer className="gate-foot">
-        <a className="gate-btn ig" href="https://instagram.com/theyuanfamily" target="_blank" rel="noopener noreferrer">📸 Follow us on Instagram</a>
-        <a className="gate-btn wa" href="https://wa.me/message/HKJITVLZDYTII1" target="_blank" rel="noopener noreferrer">💬 WhatsApp us to get notified</a>
+        <NotifyMe />
+        <a className="gate-btn ig" href="https://instagram.com/theyuanfamily" target="_blank" rel="noopener noreferrer"><InstagramLogo /> Follow us on Instagram</a>
+        <a className="gate-link" href="https://wa.me/message/HKJITVLZDYTII1" target="_blank" rel="noopener noreferrer">💬 Questions? WhatsApp us</a>
       </footer>
     </main>
+  )
+}
+
+// "Notify me when the gate opens": name + phone and/or WhatsApp ID (at least one).
+function NotifyMe() {
+  const [f, setF] = useState({ name: '', phone: '', wa_id: '', website: '' })
+  const [busy, setBusy] = useState(false)
+  const [err, setErr] = useState('')
+  const [done, setDone] = useState<null | 'new' | 'again'>(null)
+  async function submit(e: React.FormEvent) {
+    e.preventDefault(); setErr('')
+    if (f.name.trim().length < 2) return setErr('Please tell us your name.')
+    if (!f.phone.trim() && !f.wa_id.trim()) return setErr('Please leave your phone number or WhatsApp ID so we can tell you.')
+    setBusy(true)
+    try {
+      const d = await (await fetch('/api/shop/notify', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(f) })).json()
+      if (d.ok) setDone(d.again ? 'again' : 'new'); else setErr(d.error || 'Something went wrong — please try again.')
+    } catch { setErr('Couldn’t reach us — check your connection and try again.') }
+    finally { setBusy(false) }
+  }
+  if (done) return (
+    <div className="notify-card done" role="status">
+      <b>🔔 You’re on the list{done === 'again' ? ' (we updated your details)' : ''}!</b>
+      <span>We’ll WhatsApp you the moment the orchard gate opens 💛</span>
+    </div>
+  )
+  return (
+    <form className="notify-card" onSubmit={submit} noValidate>
+      <b>🔔 Notify me when the gate opens</b>
+      <span>Leave your name and a phone number or WhatsApp ID — you’ll hear first when DURYUÁN season opens.</span>
+      <input aria-label="Your name" placeholder="Your name" autoComplete="name" value={f.name} onChange={e => setF({ ...f, name: e.target.value })} required />
+      <div className="notify-phone"><em>MY +60</em>
+        <input aria-label="Phone number" type="tel" inputMode="tel" placeholder="12-345 6789" autoComplete="tel-national" value={f.phone} onChange={e => setF({ ...f, phone: e.target.value })} /></div>
+      <input aria-label="WhatsApp ID (optional)" placeholder="WhatsApp ID (optional)" value={f.wa_id} onChange={e => setF({ ...f, wa_id: e.target.value })} />
+      <input className="notify-hp" tabIndex={-1} autoComplete="off" aria-hidden="true" value={f.website} onChange={e => setF({ ...f, website: e.target.value })} />
+      {err && <small className="notify-err">{err}</small>}
+      <button className="gate-btn wa" disabled={busy}>{busy ? 'Saving…' : 'Notify me 💛'}</button>
+    </form>
+  )
+}
+
+function InstagramLogo() {
+  return (
+    <svg className="ig-logo" viewBox="0 0 24 24" aria-hidden="true">
+      <defs><radialGradient id="igG" cx="30%" cy="107%" r="150%"><stop offset="0" stopColor="#fdf497" /><stop offset=".05" stopColor="#fdf497" /><stop offset=".45" stopColor="#fd5949" /><stop offset=".6" stopColor="#d6249f" /><stop offset=".9" stopColor="#285AEB" /></radialGradient></defs>
+      <rect x="1" y="1" width="22" height="22" rx="6.5" fill="url(#igG)" />
+      <rect x="5.5" y="5.5" width="13" height="13" rx="4" fill="none" stroke="#fff" strokeWidth="1.9" />
+      <circle cx="12" cy="12" r="3.1" fill="none" stroke="#fff" strokeWidth="1.9" />
+      <circle cx="16.4" cy="7.6" r="1.05" fill="#fff" />
+    </svg>
   )
 }
 
