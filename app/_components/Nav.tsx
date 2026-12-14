@@ -28,9 +28,6 @@ export default function Nav({ tabs, pendingCount }: { tabs: NavTab[]; pendingCou
               <Link href={t.href} className={isActive(t.href) ? 'active' : ''}>
                 <span className="nav-ico" aria-hidden="true">{t.ico}</span>
                 <span className="nav-text">{t.label}</span>
-                {t.key === 'approvals' && pendingCount ? (
-                  <span className="nav-badge" aria-label={`${pendingCount} pending`}>{pendingCount}</span>
-                ) : null}
               </Link>
                 <ShareShop />
               </div>
