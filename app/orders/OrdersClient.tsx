@@ -87,7 +87,7 @@ async function shrinkQr(file: File): Promise<File> {
 }
 
 type Cfg = { orders_open: boolean; season_open: boolean; payee_name: string; announcement: string; full_days: string[]; today: string; hasQr: boolean; maps: boolean
-  discount_tiers: { over: number; pct: number }[]; promo: { code: string; pct: number; active: boolean } | null
+  discount_tiers: { over: number; pct: number }[]; promos: { code: string; pct: number; active: boolean }[]
   delivery: { anchor: string; bands: { upto: number; fee: number }[] } }
 export function ShopSettingsForm({ s }: { s: Cfg }) {
   const [pending, start] = useTransition()
@@ -123,11 +123,8 @@ export function ShopSettingsForm({ s }: { s: Cfg }) {
         </div></div>
       <label className="ss-row"><span><b>Order discounts</b> — one per line: <code>above RM = % off</code> (whole order, before delivery)</span>
         <textarea name="discount_tiers" rows={3} defaultValue={s.discount_tiers.map(t => `${t.over} = ${t.pct}`).join('\n')} /></label>
-      <div className="ss-grid">
-        <label className="ss-row"><span><b>Promo code</b></span><input name="promo_code" defaultValue={s.promo?.code ?? ''} placeholder="e.g. a secret word" /></label>
-        <label className="ss-row"><span><b>Extra % off</b></span><input name="promo_pct" inputMode="decimal" defaultValue={s.promo?.pct ?? 5} /></label>
-        <label className="ss-row check"><input type="checkbox" name="promo_active" defaultChecked={s.promo?.active ?? false} /> <span>Code works</span></label>
-      </div>
+      <label className="ss-row"><span><b>Secret promo codes</b> — one per line: <code>CODE = % off</code>. Never shown on the page; customers type it at checkout, on top of the order discount. Delete a line to stop that code.</span>
+          <textarea name="promos" rows={3} defaultValue={s.promos.filter(p => p.active).map(p => `${p.code} = ${p.pct}`).join('\n')} placeholder="SECRETWORD = 5" /></label>
       <label className="ss-row"><span><b>Delivery starts from</b>{s.maps ? '' : ' — ⚠️ Google Maps key not set yet, so customers are told you’ll WhatsApp the fee'}</span>
         <input name="delivery_anchor" defaultValue={s.delivery.anchor} /></label>
       <label className="ss-row"><span><b>Delivery fee by driving distance</b> — one per line: <code>up to km = RM</code>. Further than the last line can’t order.</span>

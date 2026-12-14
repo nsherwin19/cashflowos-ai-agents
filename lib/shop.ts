@@ -5,7 +5,7 @@ import { supabase } from './supabase'
 import { sendMessage, sendWithButtons } from './telegram'
 import { rm } from './records'
 import { ASAP, cleanFull, deliveryText, deliveryWindow, myToday } from './shop-dates'
-import { priceOrder, pricingRows, deliveryFee, maxKm, round2, type DiscountTier, type Promo, type DeliverySettings, type Pricing } from './shop-pricing'
+import { findPromo, priceOrder, pricingRows, deliveryFee, maxKm, round2, type DiscountTier, type Promo, type DeliverySettings, type Pricing } from './shop-pricing'
 import { mapsReady, readQuote } from './shop-maps'
 
 // ============================================================
@@ -30,7 +30,7 @@ export type Order = {
 }
 export type ShopSettings = {
   orders_open: boolean; season_open: boolean; payee_name: string; announcement: string; delivery_slots: string[]; qr_path: string | null
-  discount_tiers: DiscountTier[]; promo: Promo | null; delivery: DeliverySettings
+  discount_tiers: DiscountTier[]; promos: Promo[]; delivery: DeliverySettings
   full_days: string[] // delivery dates marked full (ASAP can never be full)
 }
 const DEFAULT_DELIVERY: DeliverySettings = { anchor: 'AEON Cheras Selatan, Jalan Cheras Perdana, 43200 Balakong, Selangor', bands: [{ upto: 10, fee: 10 }, { upto: 20, fee: 15 }, { upto: 30, fee: 20 }] }
@@ -66,7 +66,10 @@ export async function getSettings(): Promise<ShopSettings> {
     delivery_slots: Array.isArray(m.delivery_slots) ? m.delivery_slots.map(String) : [],
     qr_path: typeof m.qr_path === 'string' && m.qr_path ? m.qr_path : null,
     discount_tiers: Array.isArray(m.discount_tiers) ? m.discount_tiers.map((t: any) => ({ over: Number(t.over), pct: Number(t.pct) })).filter((t: DiscountTier) => t.over >= 0 && t.pct > 0 && t.pct < 100) : [],
-    promo: m.promo && typeof m.promo.code === 'string' ? { code: m.promo.code, pct: Number(m.promo.pct) || 0, active: m.promo.active !== false } : null,
+    // 'promos' = list of secret codes; older setups kept one code under 'promo'.
+    promos: (Array.isArray(m.promos) ? m.promos : m.promo ? [m.promo] : [])
+      .filter((p: any) => p && typeof p.code === 'string' && p.code.trim())
+      .map((p: any) => ({ code: String(p.code).trim().toUpperCase(), pct: Number(p.pct) || 0, active: p.active !== false })),
     delivery: m.delivery && Array.isArray(m.delivery.bands) && m.delivery.anchor
       ? { anchor: String(m.delivery.anchor), bands: m.delivery.bands.map((b: any) => ({ upto: Number(b.upto), fee: Number(b.fee) })).filter((b: { upto: number; fee: number }) => b.upto > 0 && b.fee >= 0) }
       : DEFAULT_DELIVERY,
@@ -145,10 +148,11 @@ export async function placeOrder(input: PlaceInput): Promise<PlaceResult> {
   const when = String(input.delivery || '').trim().toLowerCase()
   if (when !== ASAP && !deliveryWindow(myToday()).includes(when)) return { ok: false, error: 'Please choose a delivery date.' }
   if (settings.full_days.includes(when)) return { ok: false, error: 'day_full' }
-  if (input.promo?.trim() && !(settings.promo?.active && input.promo.trim().toUpperCase() === settings.promo.code.toUpperCase())) {
+  const promo = findPromo(input.promo, settings.promos)
+  if (input.promo?.trim() && !promo) {
     return { ok: false, error: 'That promo code isn’t valid.' }
   }
-  const pricing = priceOrder(lines.reduce((s, l) => s + l.line_total, 0), settings.discount_tiers, settings.promo, input.promo || null, delivery)
+  const pricing = priceOrder(lines.reduce((s, l) => s + l.line_total, 0), settings.discount_tiers, promo, input.promo || null, delivery)
   const total = pricing.total
   const token = randomBytes(18).toString('base64url')
 

@@ -31,7 +31,7 @@ export default async function OrderPage({ searchParams }: { searchParams: Promis
       hasQr={!!settings.qr_path}
       payee={settings.payee_name}
       tiers={settings.discount_tiers}
-      hasPromo={!!settings.promo?.active}
+      hasPromo={settings.promos.some(p => p.active)}
       maps={mapsReady()}
       maxKm={Math.max(0, ...settings.delivery.bands.map(b => b.upto))}
     />

@@ -30,6 +30,12 @@ export function promoMatches(input: string | null | undefined, promo: Promo | nu
   return input.trim().toUpperCase() === promo.code.trim().toUpperCase()
 }
 
+// Several secret codes can be live at once (e.g. one for returning customers, one for a
+// partner group). Returns the active code the customer typed, or null.
+export function findPromo(input: string | null | undefined, promos: Promo[]): Promo | null {
+  return promos.find(p => promoMatches(input, p)) ?? null
+}
+
 // Fee for a driving distance. null = outside the delivery area.
 export function deliveryFee(km: number, bands: DeliveryBand[]): number | null {
   const sorted = [...bands].sort((a, b) => a.upto - b.upto)
