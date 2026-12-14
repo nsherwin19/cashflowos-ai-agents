@@ -1,6 +1,7 @@
 'use client'
 import Link from 'next/link'
 import { usePathname } from 'next/navigation'
+import ShareShop from './ShareShop'
 
 // 👉 The desktop sidebar. It only shows the tabs this person is allowed to use
 //    (worked out on the server from lib/perms.ts and passed in as `tabs`).
@@ -22,13 +23,26 @@ export default function Nav({ tabs, pendingCount }: { tabs: NavTab[]; pendingCou
         <div className="nav-group" key={group.label}>
           <p className="nav-label">{group.label}</p>
           {group.tabs.map(t => (
-            <Link key={t.href} href={t.href} className={isActive(t.href) ? 'active' : ''}>
-              <span className="nav-ico" aria-hidden="true">{t.ico}</span>
-              <span className="nav-text">{t.label}</span>
-              {t.key === 'approvals' && pendingCount ? (
-                <span className="nav-badge" aria-label={`${pendingCount} pending`}>{pendingCount}</span>
-              ) : null}
-            </Link>
+            t.key === 'shop' ? (
+              <div className="nav-row" key={t.href}>
+              <Link href={t.href} className={isActive(t.href) ? 'active' : ''}>
+                <span className="nav-ico" aria-hidden="true">{t.ico}</span>
+                <span className="nav-text">{t.label}</span>
+                {t.key === 'approvals' && pendingCount ? (
+                  <span className="nav-badge" aria-label={`${pendingCount} pending`}>{pendingCount}</span>
+                ) : null}
+              </Link>
+                <ShareShop />
+              </div>
+            ) : (
+              <Link key={t.href} href={t.href} className={isActive(t.href) ? 'active' : ''}>
+                <span className="nav-ico" aria-hidden="true">{t.ico}</span>
+                <span className="nav-text">{t.label}</span>
+                {t.key === 'approvals' && pendingCount ? (
+                  <span className="nav-badge" aria-label={`${pendingCount} pending`}>{pendingCount}</span>
+                ) : null}
+              </Link>
+            )
           ))}
         </div>
       ))}

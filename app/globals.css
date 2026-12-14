@@ -1125,3 +1125,14 @@ body.bare { background: var(--navy); }
 @keyframes buddy-boing-sm { 0% { transform: scale(1,1) } 15% { transform: scale(1.2,.8) } 35% { transform: translateY(-14px) scale(.88,1.14) } 55% { transform: translateY(0) scale(1.12,.88) } 70% { transform: scale(.95,1.05) } 100% { transform: scale(1,1) } }
 .gate-kicker.yuan-brand { display: inline-flex; align-items: center; justify-content: center; gap: 7px; }
 .gate-kicker .yuan-logo { width: 30px; height: 30px; border-radius: 50%; background: #fff; box-shadow: 0 2px 0 #E0A21C, 0 4px 8px rgba(150,100,0,.2); flex: none; }
+
+/* 📤 Share button next to "Online shop" in the sidebar */
+.nav-row { display: flex; align-items: center; gap: 4px; }
+.nav-row > a { flex: 1; min-width: 0; }
+.nav-share { flex: none; width: 32px; height: 32px; border: 0; border-radius: var(--r-8); background: transparent; color: #fff; font-size: 14px; cursor: pointer; opacity: .75; }
+.nav-share:hover, .nav-share.on { background: var(--navy-2); opacity: 1; }
+.share-pop { position: fixed; z-index: 1000; width: 210px; padding: 8px; border-radius: 12px; background: #fff; color: var(--ink); box-shadow: 0 10px 30px rgba(15,23,42,.18); border: 1px solid var(--line); }
+.share-title { margin: 2px 6px 6px; font-size: 11px; font-weight: 700; letter-spacing: .08em; text-transform: uppercase; color: var(--ink-faint); }
+.share-item { display: flex; align-items: center; gap: 10px; width: 100%; padding: 9px 8px; border: 0; border-radius: 8px; background: transparent; color: var(--ink); font: inherit; font-size: 14px; text-align: left; cursor: pointer; }
+.share-item:hover { background: var(--soft); }
+.share-note { margin: 6px 6px 2px; font-size: 12px; color: var(--mint-deep); }

@@ -15,10 +15,10 @@ export type Tab = { key: TabKey; href: string; label: string; ico: string; group
 
 export const TABS: Tab[] = [
   { key: 'dashboard', href: '/', label: 'Dashboard', ico: '🏠', group: 'Overview' },
-  { key: 'orders', href: '/orders', label: 'Orders', ico: '🛒', group: 'Shop' },
   // The public online shop (customers order here). proxy.ts lets /order through
   // without a login, so this link is just a shortcut — it never locks the shop.
   { key: 'shop', href: '/order', label: 'Online shop', ico: '🛍️', group: 'Shop' },
+  { key: 'orders', href: '/orders', label: 'Orders', ico: '🛒', group: 'Shop' },
   { key: 'cash-in', href: '/cash-in', label: 'Cash In', ico: '💰', group: 'Money' },
   { key: 'cash-out', href: '/cash-out', label: 'Cash Out', ico: '🧾', group: 'Money' },
   { key: 'leads', href: '/leads', label: 'Leads', ico: '🧲', group: 'Pipeline' },
