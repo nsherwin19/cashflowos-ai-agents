@@ -49,7 +49,7 @@ export default async function Orders({ searchParams }: { searchParams: Promise<{
         <Stat label="Needs your check" value={needCheck} yes={needCheck > 0} fruit="rambutan" />
         <Stat label="Paid, to deliver" value={toDeliver} fruit="durian" />
         <Stat label="Paid (30 days)" value={rm(paid30)} fruit="passion" />
-        <Stat label="Shop" value={settings.orders_open ? 'Open' : 'Closed'} fruit="mangosteen" />
+        <Stat label="Shop" value={!settings.season_open ? 'Off-season' : settings.orders_open ? 'Open' : 'Closed'} fruit="mangosteen" />
       </div>
 
       <div className="ord-filters">

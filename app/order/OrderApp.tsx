@@ -91,6 +91,7 @@ export default function OrderApp({ items: initial, open: initialOpen, announceme
         const r = await fetch('/api/shop/stock', { cache: 'no-store' })
         const d = await r.json()
         if (!alive) return
+        if (d.season === false) { location.reload(); return }
         setOpen(d.open)
         if (Array.isArray(d.full)) setFull(d.full)
         if (d.today) setToday(d.today)

@@ -29,7 +29,7 @@ export type Order = {
   paid_at: string | null; decided_by: string | null; pricing: Pricing | null
 }
 export type ShopSettings = {
-  orders_open: boolean; payee_name: string; announcement: string; delivery_slots: string[]; qr_path: string | null
+  orders_open: boolean; season_open: boolean; payee_name: string; announcement: string; delivery_slots: string[]; qr_path: string | null
   discount_tiers: DiscountTier[]; promo: Promo | null; delivery: DeliverySettings
   full_days: string[] // delivery dates marked full (ASAP can never be full)
 }
@@ -60,6 +60,7 @@ export async function getSettings(): Promise<ShopSettings> {
   const m = Object.fromEntries((data ?? []).map(r => [r.key, r.value]))
   return {
     orders_open: m.orders_open !== false,
+    season_open: m.season_open !== false,
     payee_name: typeof m.payee_name === 'string' ? m.payee_name : '',
     announcement: typeof m.announcement === 'string' ? m.announcement : '',
     delivery_slots: Array.isArray(m.delivery_slots) ? m.delivery_slots.map(String) : [],
@@ -120,7 +121,7 @@ export async function placeOrder(input: PlaceInput): Promise<PlaceResult> {
 
   const products = await getProducts()
   const settings = await getSettings()
-  if (!settings.orders_open) return { ok: false, error: 'closed' }
+  if (!settings.orders_open || !settings.season_open) return { ok: false, error: 'closed' }
 
   const lines: OrderLine[] = []
   for (const c of input.cart) {

@@ -946,3 +946,182 @@ body.bare { background: var(--navy); }
 .shop-lb-nav.prev { left: 10px; } .shop-lb-nav.next { right: 10px; }
 .shop-lb-nav:disabled { opacity: .25; cursor: default; }
 .shop-lb-count { position: absolute; bottom: 18px; left: 50%; transform: translateX(-50%); color: #fff; font-size: 13px; background: rgba(255,255,255,.15); padding: 4px 12px; border-radius: 99px; }
+
+/* Off-season gate page */
+.gate-page { min-height: 100dvh; max-width: 520px; margin: 0 auto; display: flex; flex-direction: column; background: #FFF8E6; font-family: inherit; color: #3B2A1A; overflow: hidden; }
+.gate-head { padding: 22px 22px 8px; text-align: center; }
+.gate-kicker { margin: 0 0 4px; font-size: 12.5px; font-weight: 800; letter-spacing: .12em; text-transform: uppercase; color: #B5860F; }
+.gate-head h1 { margin: 0 0 6px; font-size: 24px; line-height: 1.2; color: #2E1F10; }
+.gate-head p { margin: 0; font-size: 14px; color: #806A55; }
+.gate-stage { position: relative; flex: 1; min-height: 470px; }
+.gate-scene { position: absolute; inset: 0; width: 100%; height: 100%; }
+.gate-buddy { position: absolute; left: 77%; bottom: 2%; width: min(38%, 190px); transform: translateX(-50%); border: 0; padding: 0; background: none; cursor: pointer; -webkit-tap-highlight-color: transparent; }
+.gate-buddy:focus-visible { outline: 3px solid #F2B51C; outline-offset: 6px; border-radius: 24px; }
+.gate-shadow { position: absolute; left: 18%; right: 18%; bottom: 2%; height: 9%; border-radius: 50%; background: rgba(40,30,10,.28); filter: blur(4px); }
+.gate-hop { display: block; animation: buddy-bob 2.6s ease-in-out infinite; transform-origin: 50% 92%; }
+.gate-hop.go { animation: buddy-hop .6s cubic-bezier(.3,1.6,.5,1), buddy-bob 2.6s ease-in-out .6s infinite; }
+.buddy-svg { display: block; width: 100%; height: auto; filter: drop-shadow(0 6px 8px rgba(60,40,0,.25)); }
+.buddy-arm-r { transform-origin: 158px 140px; animation: buddy-wave 1.6s ease-in-out infinite; }
+.buddy-eyes { transform-origin: 100px 113px; animation: buddy-blink 4.5s infinite; }
+@keyframes buddy-bob { 0%,100% { transform: translateY(0) } 50% { transform: translateY(-6px) } }
+@keyframes buddy-hop { 0% { transform: scale(1,1) } 25% { transform: scale(1.12,.86) } 55% { transform: translateY(-26px) scale(.94,1.08) } 80% { transform: translateY(0) scale(1.05,.95) } 100% { transform: scale(1,1) } }
+@keyframes buddy-wave { 0%,100% { transform: rotate(0) } 50% { transform: rotate(-18deg) } }
+@keyframes buddy-blink { 0%,94%,100% { transform: scaleY(1) } 97% { transform: scaleY(.1) } }
+.gate-bubble { position: absolute; right: 3%; bottom: calc(2% + min(38vw, 190px) * 1.14); max-width: 44%; font-size: 15.5px; padding: 12px 16px; background: #fff; border: 3px solid #2E1F10; border-radius: 20px; font-size: 17px; font-weight: 900; line-height: 1.25; text-align: center; color: #2E1F10; box-shadow: 0 6px 0 rgba(46,31,16,.18); transform-origin: 78% 110%; animation: bubble-pop .35s cubic-bezier(.3,1.6,.5,1); white-space: normal; width: max-content; z-index: 2; }
+.gate-bubble::after { content: ''; position: absolute; right: 30%; bottom: -14px; width: 20px; height: 20px; background: #fff; border-right: 3px solid #2E1F10; border-bottom: 3px solid #2E1F10; transform: translateX(-50%) rotate(45deg); border-radius: 0 0 4px 0; }
+@keyframes bubble-pop { 0% { transform: scale(.6); opacity: 0 } 100% { transform: scale(1); opacity: 1 } }
+.gate-hint { position: absolute; left: 4%; bottom: 3%; margin: 0; padding-bottom: 4px; text-align: center; font-size: 12.5px; font-weight: 700; color: #fff; text-shadow: 0 1px 3px rgba(0,0,0,.45); }
+.gate-foot { display: grid; gap: 10px; padding: 16px 20px calc(18px + env(safe-area-inset-bottom)); background: #5E9E3F; }
+.gate-btn { display: block; text-align: center; padding: 13px 16px; border-radius: 99px; font-weight: 800; font-size: 15px; text-decoration: none; }
+.gate-btn.ig { background: #FFF8E6; color: #3B2A1A; }
+.gate-btn.wa { background: #F2B51C; color: #3B2A1A; }
+@media (prefers-reduced-motion: reduce) { .gate-hop, .gate-hop.go, .buddy-arm-r, .buddy-eyes, .gate-bubble { animation: none; } }
+
+/* Gate page — jelly 3D animations */
+.gate-page { background: linear-gradient(#FFF8E6, #FFF1C9); }
+.gate-head h1 { text-shadow: 0 2px 0 #fff, 0 4px 10px rgba(242,181,28,.35); }
+.tree-sway, .fruit-bob, .sun-pulse, .twinkle, .butterfly .wing, .leaf-fall, .orb-bob, .sign-sway, .tag-swing, .padlock, .bush-wobble, .flower-pop, .gate-iron { transform-box: fill-box; }
+.gate-jelly { display: block; transform-origin: 50% 90%; animation: jelly-idle 2.4s ease-in-out infinite; }
+.gate-hop.go { animation: jelly-boing .9s cubic-bezier(.28,1.7,.45,1); }
+.buddy-svg { filter: drop-shadow(0 10px 10px rgba(60,80,0,.28)) drop-shadow(0 0 1px rgba(255,255,255,.6)); }
+.buddy-arm-l { transform-box: fill-box; transform-origin: 90% 60%; animation: arm-l 2.4s ease-in-out infinite; }
+.buddy-arm-r { transform-box: fill-box; transform-origin: 10% 70%; animation: buddy-wave 1.1s ease-in-out infinite; }
+.buddy-leaf { transform-box: fill-box; transform-origin: 0% 60%; animation: leaf-flap 1.8s ease-in-out infinite; }
+.buddy-eyes { transform-box: fill-box; transform-origin: 50% 50%; }
+@keyframes jelly-idle { 0%,100% { transform: scale(1,1) translateY(0) } 25% { transform: scale(1.04,.96) translateY(1px) } 50% { transform: scale(.97,1.04) translateY(-7px) } 75% { transform: scale(1.02,.98) translateY(-2px) } }
+@keyframes jelly-boing { 0% { transform: scale(1,1) } 15% { transform: scale(1.22,.78) } 35% { transform: translateY(-34px) scale(.86,1.16) } 55% { transform: translateY(0) scale(1.14,.86) } 70% { transform: scale(.94,1.06) } 85% { transform: scale(1.04,.97) } 100% { transform: scale(1,1) } }
+@keyframes buddy-wave { 0%,100% { transform: rotate(0) } 50% { transform: rotate(-28deg) } }
+@keyframes arm-l { 0%,100% { transform: rotate(0) } 50% { transform: rotate(10deg) } }
+@keyframes leaf-flap { 0%,100% { transform: rotate(0) } 50% { transform: rotate(-14deg) } }
+.gate-shadow { animation: shadow-pulse 2.4s ease-in-out infinite; }
+@keyframes shadow-pulse { 0%,100% { transform: scaleX(1); opacity: 1 } 50% { transform: scaleX(.85); opacity: .7 } }
+.tree-sway { transform-origin: 50% 100%; animation: tree-sway 4s ease-in-out infinite; }
+@keyframes tree-sway { 0%,100% { transform: rotate(-1.6deg) } 50% { transform: rotate(1.6deg) } }
+.fruit-bob { transform-origin: 50% 0%; animation: fruit-bob 2.2s ease-in-out infinite; }
+@keyframes fruit-bob { 0%,100% { transform: rotate(-6deg) } 50% { transform: rotate(6deg) } }
+.cloud-drift { animation: cloud-drift 26s linear infinite; }
+.cloud-drift.slow { animation-duration: 40s; animation-delay: -12s; }
+@keyframes cloud-drift { 0% { transform: translateX(-120px) } 100% { transform: translateX(460px) } }
+.sun-pulse { transform-origin: 50% 50%; animation: sun-pulse 3.5s ease-in-out infinite; }
+@keyframes sun-pulse { 0%,100% { transform: scale(1) } 50% { transform: scale(1.08) } }
+.twinkle { transform-origin: 50% 50%; animation: twinkle 2.4s ease-in-out infinite; }
+@keyframes twinkle { 0%,100% { transform: scale(.2); opacity: 0 } 50% { transform: scale(1.1); opacity: 1 } }
+.butterfly.b1 { animation: fly1 14s ease-in-out infinite; }
+.butterfly.b2 { animation: fly2 17s ease-in-out infinite; }
+.butterfly .wing { transform-origin: 50% 50%; animation: flap .25s ease-in-out infinite alternate; }
+@keyframes flap { from { transform: scaleX(1) } to { transform: scaleX(.25) } }
+@keyframes fly1 { 0% { transform: translate(40px,300px) } 25% { transform: translate(150px,240px) } 50% { transform: translate(260px,290px) } 75% { transform: translate(330px,220px) } 100% { transform: translate(40px,300px) } }
+@keyframes fly2 { 0% { transform: translate(360px,270px) } 30% { transform: translate(250px,200px) } 60% { transform: translate(90px,250px) } 100% { transform: translate(360px,270px) } }
+.leaf-fall { animation: leaf-fall 7s linear infinite; opacity: 0; }
+@keyframes leaf-fall { 0% { transform: translate(0,0) rotate(0); opacity: 0 } 10% { opacity: 1 } 50% { transform: translate(24px,140px) rotate(180deg) } 90% { opacity: 1 } 100% { transform: translate(-10px,300px) rotate(360deg); opacity: 0 } }
+.orb-bob { transform-origin: 50% 50%; animation: orb-bob 2.8s ease-in-out infinite; }
+@keyframes orb-bob { 0%,100% { transform: translateY(0) } 50% { transform: translateY(-4px) } }
+.sign-sway { transform-origin: 50% 0%; animation: sign-sway 5s ease-in-out infinite; }
+@keyframes sign-sway { 0%,100% { transform: rotate(-.8deg) } 50% { transform: rotate(.8deg) } }
+.tag-swing { transform-origin: 50% 0%; animation: tag-swing 2.6s ease-in-out infinite; }
+@keyframes tag-swing { 0%,100% { transform: rotate(-7deg) } 50% { transform: rotate(7deg) } }
+.padlock { transform-origin: 50% 0%; }
+.gate-iron.rattle { animation: gate-rattle .55s ease-in-out; }
+.gate-iron.rattle .padlock { animation: lock-jiggle .55s ease-in-out; }
+@keyframes gate-rattle { 0%,100% { transform: translateX(0) } 15% { transform: translateX(-4px) } 30% { transform: translateX(4px) } 45% { transform: translateX(-3px) } 60% { transform: translateX(3px) } 75% { transform: translateX(-1px) } }
+@keyframes lock-jiggle { 0%,100% { transform: rotate(0) } 25% { transform: rotate(-14deg) } 50% { transform: rotate(12deg) } 75% { transform: rotate(-6deg) } }
+.bush-wobble { transform-origin: 50% 100%; animation: bush-wobble 3s ease-in-out infinite; }
+@keyframes bush-wobble { 0%,100% { transform: scale(1,1) } 50% { transform: scale(1.05,.95) } }
+.flower-pop { transform-origin: 50% 50%; animation: flower-pop 3s ease-in-out infinite; }
+@keyframes flower-pop { 0%,100% { transform: scale(1) rotate(0) } 50% { transform: scale(1.15) rotate(20deg) } }
+.gate-bubble { border-radius: 24px; border: 0; background: linear-gradient(#FFFFFF, #FFF6D6); box-shadow: 0 8px 0 #F2B51C, 0 14px 24px rgba(120,80,0,.25), inset 0 -4px 0 rgba(242,181,28,.25); animation: bubble-jelly .55s cubic-bezier(.28,1.7,.45,1); }
+.gate-bubble::after { border: 0; background: #FFF6D6; box-shadow: 4px 4px 0 #F2B51C; }
+@keyframes bubble-jelly { 0% { transform: scale(.4); opacity: 0 } 50% { transform: scale(1.12,.92); opacity: 1 } 75% { transform: scale(.96,1.04) } 100% { transform: scale(1) } }
+.gate-btn { box-shadow: 0 5px 0 rgba(0,0,0,.18), inset 0 2px 0 rgba(255,255,255,.6); transition: transform .12s; }
+.gate-btn:active { transform: translateY(3px) scale(.98); box-shadow: 0 2px 0 rgba(0,0,0,.18); }
+@media (prefers-reduced-motion: reduce) { .gate-scene *, .gate-jelly, .gate-hop.go, .gate-shadow, .gate-bubble, .buddy-arm-l, .buddy-arm-r, .buddy-leaf { animation: none !important; } }
+
+/* Gate page — cosy clay farm island */
+.gate-page.farm { background: linear-gradient(#FFF3E6, #FFE3D3); }
+.farm-stage { position: relative; width: 100%; aspect-ratio: 400 / 520; flex: none; }
+.farm-scene { position: absolute; inset: 0; width: 100%; height: 100%; }
+.gate-buddy.farm-buddy { left: 50%; bottom: 31%; width: 27%; transform: translateX(-50%); }
+.gate-bubble.farm-bubble { left: 50%; right: auto; bottom: 56.5%; max-width: 70%; transform-origin: 50% 120%; translate: -50% 0; }
+.gate-bubble.farm-bubble::after { left: 50%; right: auto; margin-left: -10px; transform: rotate(45deg); }
+.gate-hint.farm-hint { left: 0; right: 0; bottom: 4%; text-align: center; color: #8A5A3A; text-shadow: 0 1px 0 #fff; }
+.island-float, .mill-spin, .smoke, .sprout, .chick-hop, .water-shine, .sun-bob, .farm-sign { transform-box: fill-box; }
+.island-float { animation: island-float 5s ease-in-out infinite; }
+@keyframes island-float { 0%,100% { transform: translateY(0) } 50% { transform: translateY(-6px) } }
+.mill-spin { transform-origin: 50% 50%; animation: mill-spin 6s linear infinite; }
+@keyframes mill-spin { to { transform: rotate(360deg) } }
+.smoke { transform-origin: 50% 100%; animation: smoke 3s ease-in-out infinite; }
+@keyframes smoke { 0%,100% { transform: translateY(0) scale(1); opacity: .9 } 50% { transform: translateY(-5px) scale(1.12); opacity: .55 } }
+.sprout { transform-origin: 50% 100%; animation: sprout 2.4s ease-in-out infinite; }
+@keyframes sprout { 0%,100% { transform: scale(1) rotate(-4deg) } 50% { transform: scale(1.18) rotate(4deg) } }
+.chick-hop { transform-origin: 50% 100%; animation: chick-hop 1.6s ease-in-out infinite; }
+@keyframes chick-hop { 0%,60%,100% { transform: translateY(0) scale(1,1) } 70% { transform: translateY(0) scale(1.15,.85) } 80% { transform: translateY(-5px) scale(.92,1.1) } 90% { transform: translateY(0) scale(1.06,.94) } }
+.water-shine { transform-origin: 50% 50%; animation: water-shine 2.6s ease-in-out infinite; }
+@keyframes water-shine { 0%,100% { transform: translateX(0); opacity: .8 } 50% { transform: translateX(8px); opacity: .4 } }
+.sun-bob { transform-origin: 50% 50%; animation: sun-spin 14s linear infinite; }
+@keyframes sun-spin { 0% { transform: rotate(0) scale(1) } 50% { transform: rotate(8deg) scale(1.06) } 100% { transform: rotate(0) scale(1) } }
+.cloud-drift.slower { animation-duration: 55s; animation-delay: -30s; }
+.farm-sign { transform-origin: 50% 100%; }
+.farm-sign.rattle { animation: sign-boing .6s cubic-bezier(.28,1.7,.45,1); }
+@keyframes sign-boing { 0% { transform: scale(1) } 25% { transform: scale(1.12,.88) rotate(-6deg) } 50% { transform: scale(.94,1.08) rotate(5deg) } 75% { transform: rotate(-2deg) } 100% { transform: scale(1) } }
+@media (prefers-reduced-motion: reduce) { .island-float, .mill-spin, .smoke, .sprout, .chick-hop, .water-shine, .sun-bob { animation: none !important; } }
+.farm-stage { aspect-ratio: 380 / 430; }
+.gate-buddy.farm-buddy { bottom: 23%; width: 32%; }
+.gate-bubble.farm-bubble { top: 4%; bottom: auto; max-width: 74%; }
+.gate-bubble.farm-bubble::after { bottom: -12px; }
+.gate-hint.farm-hint { bottom: 2%; }
+.gate-page.farm .gate-foot { margin-top: auto; }
+.farm-stage { aspect-ratio: auto; flex: 1; display: flex; flex-direction: column; background: #FFD6C6; min-height: 0; }
+.farm-box { position: relative; width: 100%; aspect-ratio: 380 / 430; }
+.gate-hint.farm-hint { position: static; margin: auto 0 0; padding: 6px 0 12px; }
+
+/* Gate page — Yuan-yellow orchard world */
+.gate-page.yuan { background: linear-gradient(#FFF6C4, #FFE680); }
+.gate-page.yuan .gate-kicker { color: #B07A00; }
+.gate-page.yuan .farm-stage { background: #FFD54A; }
+.gate-page.yuan .gate-hint.farm-hint { color: #7A4A12; text-shadow: 0 1px 0 #FFF3B0; }
+.gate-page.yuan .gate-foot { background: #F2B51C; }
+.gate-page.yuan .gate-btn.ig { background: #FFFBEA; color: #5A3A12; }
+.gate-page.yuan .gate-btn.wa { background: #3B2A1A; color: #FFE680; }
+.gate-page.yuan .gate-bubble { background: linear-gradient(#FFFFFF, #FFF8DC); box-shadow: 0 8px 0 #E0A21C, 0 14px 24px rgba(150,100,0,.28), inset 0 -4px 0 rgba(242,181,28,.25); }
+.gate-page.yuan .gate-bubble::after { background: #FFF8DC; box-shadow: 4px 4px 0 #E0A21C; }
+.gate-page.yuan .buddy-svg { filter: drop-shadow(0 10px 10px rgba(150,90,0,.3)); }
+.buddy-leaf.r { transform-origin: 0% 100%; animation-delay: -.9s; }
+.walk, .face, .peck, .waddle { transform-box: fill-box; }
+.face { transform-origin: 50% 50%; }
+.walk.wA { animation: wA 9s ease-in-out infinite; } .face.wA { animation: faceRL 9s steps(1) infinite; }
+.walk.wB { animation: wB 11s ease-in-out infinite; } .face.wB { animation: faceLR 11s steps(1) infinite; }
+.walk.wC { animation: wC 8s ease-in-out infinite; } .face.wC { animation: faceRL 8s steps(1) infinite; }
+.walk.wD { animation: wD 10s ease-in-out infinite; } .face.wD { animation: faceLR 10s steps(1) infinite; }
+@keyframes wA { 0%,8% { translate: 0 0 } 45%,55% { translate: 26px 13px } 92%,100% { translate: 0 0 } }
+@keyframes wB { 0%,8% { translate: 0 0 } 45%,55% { translate: -24px 12px } 92%,100% { translate: 0 0 } }
+@keyframes wC { 0%,8% { translate: 0 0 } 45%,55% { translate: 22px -11px } 92%,100% { translate: 0 0 } }
+@keyframes wD { 0%,8% { translate: 0 0 } 45%,55% { translate: -30px 6px } 92%,100% { translate: 0 0 } }
+@keyframes faceRL { 0% { transform: scaleX(1) } 50% { transform: scaleX(-1) } }
+@keyframes faceLR { 0% { transform: scaleX(-1) } 50% { transform: scaleX(1) } }
+.peck { transform-origin: 30% 100%; animation: peck 2.2s ease-in-out infinite; }
+@keyframes peck { 0%,40%,100% { transform: rotate(0) translateY(0) } 50% { transform: rotate(18deg) translateY(1px) } 60% { transform: rotate(0) } 70% { transform: rotate(16deg) } 80% { transform: rotate(0) } }
+.waddle { transform-origin: 50% 100%; animation: waddle .7s ease-in-out infinite alternate; }
+@keyframes waddle { from { transform: rotate(-7deg) } to { transform: rotate(7deg) } }
+@media (prefers-reduced-motion: reduce) { .walk, .face, .peck, .waddle { animation: none !important; } }
+.gate-page.yuan .farm-box { aspect-ratio: 368 / 315; }
+.gate-page.yuan .gate-buddy.farm-buddy { bottom: 29%; width: 33%; }
+.gate-page.yuan .gate-bubble.farm-bubble { position: relative; top: auto; left: auto; bottom: auto; translate: none; align-self: center; margin: 8px auto 18px; max-width: 86%; z-index: 3; }
+.gate-page.yuan .farm-stage { background: linear-gradient(#FFF6C4 0, #FFF6C4 70px, #FFE680 100%); }
+.gate-page.yuan .farm-box { margin-top: -6px; }
+.gate-page.yuan .farm-stage { background: linear-gradient(#FFF6C4, #FFE680 60%, #FFD54A); justify-content: flex-start; }
+.gate-page.yuan .farm-box { margin: auto 0; }
+.gate-page.yuan .gate-hint.farm-hint { margin: 0; }
+
+/* Durian buddy living inside the orchard scene */
+.farm-scene .buddy-spot { outline: none; }
+.farm-scene .gate-hop, .farm-scene .gate-jelly, .farm-scene .buddy-ground { transform-box: fill-box; }
+.farm-scene .gate-hop { animation: none; transform-origin: 50% 100%; }
+.farm-scene .gate-hop.go { animation: buddy-boing-sm .9s cubic-bezier(.28,1.7,.45,1); }
+.farm-scene .gate-jelly { transform-origin: 50% 100%; animation: buddy-idle-sm 2.4s ease-in-out infinite; }
+.farm-scene .buddy-ground { transform-origin: 50% 50%; animation: shadow-pulse 2.4s ease-in-out infinite; }
+.farm-scene .buddy-in { filter: drop-shadow(0 2px 2px rgba(120,70,0,.3)); }
+.farm-scene .buddy-spot:focus-visible .buddy-ground { stroke: #F2B51C; stroke-width: 2; }
+@keyframes buddy-idle-sm { 0%,100% { transform: scale(1,1) translateY(0) } 25% { transform: scale(1.04,.96) } 50% { transform: scale(.97,1.04) translateY(-2px) } 75% { transform: scale(1.02,.98) translateY(-.5px) } }
+@keyframes buddy-boing-sm { 0% { transform: scale(1,1) } 15% { transform: scale(1.2,.8) } 35% { transform: translateY(-14px) scale(.88,1.14) } 55% { transform: translateY(0) scale(1.12,.88) } 70% { transform: scale(.95,1.05) } 100% { transform: scale(1,1) } }
+.gate-kicker.yuan-brand { display: inline-flex; align-items: center; justify-content: center; gap: 7px; }
+.gate-kicker .yuan-logo { width: 30px; height: 30px; border-radius: 50%; background: #fff; box-shadow: 0 2px 0 #E0A21C, 0 4px 8px rgba(150,100,0,.2); flex: none; }

@@ -1,6 +1,7 @@
 import type { Metadata } from 'next'
 import { getProducts, getSettings, soldOut } from '@/lib/shop'
 import OrderApp, { type ShopItem } from './OrderApp'
+import SeasonGate from './SeasonGate'
 import { mapsReady } from '@/lib/shop-maps'
 import { myToday } from '@/lib/shop-dates'
 
@@ -11,8 +12,10 @@ export const metadata: Metadata = {
 }
 
 // PUBLIC order page. Stock is read live from the database Apple updates.
-export default async function OrderPage() {
-  const [products, settings] = await Promise.all([getProducts(), getSettings()])
+export default async function OrderPage({ searchParams }: { searchParams: Promise<{ gate?: string }> }) {
+  const [products, settings, sp] = await Promise.all([getProducts(), getSettings(), searchParams])
+  // Off-season (or ?gate=1 preview): show the closed orchard gate instead of the shop.
+  if (!settings.season_open || sp?.gate === '1') return <SeasonGate />
   const items: ShopItem[] = products.map(p => ({
     id: p.id, name: p.name, description: p.description, image: p.image_url, images: (p.gallery?.length ? p.gallery : p.image_url ? [p.image_url] : []).slice(0, 6), emoji: p.emoji,
     unit: p.unit, price: p.price, variants: p.variants, tiers: p.tiers, max: p.max_qty,

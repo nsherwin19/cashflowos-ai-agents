@@ -86,7 +86,7 @@ async function shrinkQr(file: File): Promise<File> {
   } catch { return file } finally { URL.revokeObjectURL(url) }
 }
 
-type Cfg = { orders_open: boolean; payee_name: string; announcement: string; full_days: string[]; today: string; hasQr: boolean; maps: boolean
+type Cfg = { orders_open: boolean; season_open: boolean; payee_name: string; announcement: string; full_days: string[]; today: string; hasQr: boolean; maps: boolean
   discount_tiers: { over: number; pct: number }[]; promo: { code: string; pct: number; active: boolean } | null
   delivery: { anchor: string; bands: { upto: number; fee: number }[] } }
 export function ShopSettingsForm({ s }: { s: Cfg }) {
@@ -102,6 +102,7 @@ export function ShopSettingsForm({ s }: { s: Cfg }) {
       setMsg(r.ok ? r.message || 'Saved ✓' : r.message || 'Error')
       router.refresh()
     })}>
+      <label className="ss-row check"><input type="checkbox" name="season_open" defaultChecked={s.season_open} /> <span><b>🍈 Durian season is open</b> — untick off-season: the order link shows the closed orchard gate with the durian character instead of the shop.</span></label>
       <label className="ss-row check"><input type="checkbox" name="orders_open" defaultChecked={s.orders_open} /> <span><b>Shop is open</b> — untick when fully booked (customers see “fully booked”).</span></label>
       <div className="ss-qr">
         <div className="ss-qr-img">{qrPreview ? <img src={qrPreview} alt="New QR" /> : s.hasQr ? <img src="/api/shop/qr" alt="Your DuitNow QR" /> : <span>No QR yet</span>}</div>

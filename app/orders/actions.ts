@@ -63,6 +63,7 @@ export async function saveShopSettings(fd: FormData): Promise<Res> {
   const me = await guard(); if (!me) return { ok: false, message: 'Please log in again.' }
   const str = (k: string) => String(fd.get(k) ?? '').trim()
   await setSetting('orders_open', fd.get('orders_open') === 'on')
+  await setSetting('season_open', fd.get('season_open') === 'on')
   await setSetting('payee_name', str('payee_name').slice(0, 80))
   await setSetting('announcement', str('announcement').slice(0, 300))
   await setSetting('full_days', cleanFull(fd.getAll('full').map(String), myToday()))

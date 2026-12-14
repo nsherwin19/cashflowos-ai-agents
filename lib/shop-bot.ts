@@ -38,12 +38,12 @@ export const SHOP_TOOLS = [
   },
   {
     name: 'shop_open',
-    description: 'Open or close the whole online shop. Closed = customers see "fully booked" and can\'t order. ' +
-      'Use for "close orders", "we\'re fully booked", "open orders again".',
+    description: 'Open or close the online shop. open=false: page says "fully booked" (in season, just full). ' +
+      'season=false: off-season — the order link shows the closed orchard gate with the durian character instead of the shop; season=true opens the shop again. ' +
+      'Use for "close orders", "we\'re fully booked", "open orders again", "season is over / close the season", "durian season is open / open the season".',
     input_schema: {
       type: 'object' as const,
-      properties: { open: { type: 'boolean' } },
-      required: ['open'],
+      properties: { open: { type: 'boolean', description: 'Orders open (in season).' }, season: { type: 'boolean', description: 'Durian season open. Only set when the owner talks about the season.' } },
     },
   },
   {
@@ -174,7 +174,15 @@ export async function runShopTool(name: string, input: any): Promise<string> {
     }
 
     if (name === 'shop_open') {
-      const open = !!input?.open
+      if (typeof input?.season === 'boolean') {
+        const season = input.season
+        await setSetting('season_open', season)
+        if (season) await setSetting('orders_open', true)
+        await log(season ? 'Durian season opened — shop live' : 'Off-season — order link shows the closed gate', { season })
+        return JSON.stringify({ status: 'updated', season_open: season, tell_user: season ? 'The season is open: the order link shows the shop again and orders are open.' : 'Off-season: the order link now shows the closed orchard gate with the durian character. Nobody can order until you open the season.' })
+      }
+      if (typeof input?.open !== 'boolean') return JSON.stringify({ status: 'error', message: 'Say whether to open or close orders, or the season.' })
+      const open = input.open
       await setSetting('orders_open', open)
       await log(open ? 'Online orders opened' : 'Online orders closed', { open })
       return JSON.stringify({ status: 'updated', orders_open: open, tell_user: open ? 'Orders are open on the page now.' : 'The page now says fully booked; nobody can order until you open it again.' })

@@ -626,7 +626,7 @@ async function answerWithTools(chatId: number, text: string, apiKey: string): Pr
           if (t.name === 'shop_update' || t.name === 'shop_open') {
             try {
               const r = JSON.parse(out)
-              if (r.status === 'updated') shopChanges.push(r.product ? `<b>${r.product}</b>: ${r.now} — live on the order page.` : r.orders_open ? 'Orders are OPEN on the page.' : 'Orders are CLOSED (page says fully booked).')
+              if (r.status === 'updated') shopChanges.push(r.product ? `<b>${r.product}</b>: ${r.now} — live on the order page.` : r.season_open === false ? 'Off-season: the order link shows the closed gate 🚪🍈' : r.season_open ? 'Season OPEN: the shop is live on the order link.' : r.orders_open ? 'Orders are OPEN on the page.' : 'Orders are CLOSED (page says fully booked).')
             } catch {}
           }
           return {
