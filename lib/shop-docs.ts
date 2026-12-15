@@ -34,7 +34,7 @@ export const QUOTE_DAYS = 14
 export const INVOICE_DAYS = 7
 export const KIND_LABEL: Record<DocKind, string> = { quote: 'Quotation', invoice: 'Invoice' }
 
-const BASE = () => (process.env.APP_URL || process.env.NEXT_PUBLIC_APP_URL || 'https://theyuanfamily.vercel.app').replace(/\/$/, '')
+const BASE = () => (process.env.APP_URL || process.env.NEXT_PUBLIC_APP_URL || 'https://theyuanfamily.com').replace(/\/$/, '')
 export const docUrl = (d: Pick<ShopDoc, 'code' | 'token'>) => `${BASE()}/api/shop/doc/${encodeURIComponent(d.code)}?t=${d.token}`
 // One-tap "Confirm & send": a separate key (the customer's PDF link can't confirm anything).
 export const sendKey = (d: Pick<ShopDoc, 'code' | 'token'>) =>

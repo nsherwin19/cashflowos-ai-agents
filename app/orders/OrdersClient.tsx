@@ -147,7 +147,7 @@ export function CopyLink() {
 }
 
 // "To notify" — people who asked to hear when the orchard gate opens.
-type NotifyRow = { id: number; name: string; phone: string | null; wa_id: string | null; when: string; notified: string | null; wa: string | null }
+type NotifyRow = { id: number; name: string; phone: string | null; wa_id: string | null; email: string | null; when: string; notified: string | null; wa: string | null }
 export function NotifyList({ rows, message }: { rows: NotifyRow[]; message: string }) {
   const [pending, start] = useTransition()
   const [msg, setMsg] = useState('')
@@ -157,10 +157,12 @@ export function NotifyList({ rows, message }: { rows: NotifyRow[]; message: stri
   const shown = showDone ? rows : waiting
   const copy = async (text: string, what: string) => { try { await navigator.clipboard.writeText(text); setMsg(`${what} copied ✓`) } catch { setMsg('Couldn’t copy — select and copy by hand.') } }
   const phones = waiting.filter(r => r.phone).map(r => r.phone!).join('\n')
+  const emails = waiting.filter(r => r.email).map(r => r.email!).join(', ')
   return (
     <div className="panel notify-panel">
       <div className="nl-tools">
         <button className="btn" disabled={!phones} onClick={() => copy(phones, `${waiting.filter(r => r.phone).length} numbers`)}>📋 Copy waiting numbers</button>
+        {emails && <button className="btn ghost" onClick={() => copy(emails, `${waiting.filter(r => r.email).length} emails`)}>✉️ Copy emails</button>}
         <button className="btn ghost" onClick={() => copy(message, 'Message')}>💬 Copy the message</button>
         <button className="btn ghost" disabled={!waiting.length || pending} onClick={() => {
           if (!confirm(`Mark all ${waiting.length} as messaged? Do this after you’ve sent the broadcast.`)) return
@@ -173,7 +175,7 @@ export function NotifyList({ rows, message }: { rows: NotifyRow[]; message: stri
         <div className="nl-rows">
           {shown.map(r => (
             <div key={r.id} className={`nl-row${r.notified ? ' done' : ''}`}>
-              <div className="nl-who"><b>{r.name}</b><small>{[r.phone, r.wa_id ? `WA ID: ${r.wa_id}` : ''].filter(Boolean).join(' · ')}</small><small>Signed up {r.when}{r.notified ? ` · messaged ${r.notified}` : ''}</small></div>
+              <div className="nl-who"><b>{r.name}</b><small>{[r.phone, r.wa_id ? `WA ID: ${r.wa_id}` : '', r.email].filter(Boolean).join(' · ')}</small><small>Signed up {r.when}{r.notified ? ` · messaged ${r.notified}` : ''}</small></div>
               <div className="nl-act">
                 {r.wa ? <a className="btn" href={r.wa} target="_blank" rel="noopener noreferrer">WhatsApp</a> : r.wa_id ? <button className="btn ghost" onClick={() => copy(r.wa_id!, 'WhatsApp ID')}>Copy ID</button> : null}
                 {!r.notified && <button className="btn ghost" disabled={pending} onClick={() => start(async () => { await markSignupsNotified([r.id]); router.refresh() })} title="Mark as messaged">✓</button>}

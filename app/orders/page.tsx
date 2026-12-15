@@ -31,7 +31,7 @@ export default async function Orders({ searchParams }: { searchParams: Promise<{
     listSignups(),
   ])
   const day = (iso: string) => new Date(iso).toLocaleDateString('en-GB', { timeZone: 'Asia/Kuala_Lumpur', day: 'numeric', month: 'short' })
-  const notifyRows = signups.map(x => ({ id: x.id, name: x.name, phone: x.phone, wa_id: x.wa_id, when: day(x.created_at), notified: x.notified_at ? day(x.notified_at) : null, wa: signupWaLink(x) }))
+  const notifyRows = signups.map(x => ({ id: x.id, name: x.name, phone: x.phone, wa_id: x.wa_id, email: x.email, when: day(x.created_at), notified: x.notified_at ? day(x.notified_at) : null, wa: signupWaLink(x) }))
   const waitingN = notifyRows.filter(r => !r.notified).length
   const orders = (data ?? []).map(o => ({ ...o, total: Number(o.total) })) as Order[]
   const receipts = await Promise.all(orders.map(o => signedUrl(o.receipt_path)))

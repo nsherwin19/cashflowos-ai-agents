@@ -16,3 +16,7 @@ create unique index if not exists shop_notify_phone on shop_notify (phone) where
 create unique index if not exists shop_notify_wa on shop_notify (lower(wa_id)) where wa_id is not null;
 alter table shop_notify enable row level security;
 revoke all on shop_notify from anon, authenticated;
+
+-- Optional email (added later)
+alter table shop_notify add column if not exists email text;
+create unique index if not exists shop_notify_email on shop_notify (lower(email)) where email is not null;

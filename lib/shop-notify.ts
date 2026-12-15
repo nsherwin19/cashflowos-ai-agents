@@ -6,9 +6,9 @@ import { esc, notifyOwner, waLink } from './shop'
 // Each person gives a name plus a phone number and/or a WhatsApp ID. The owner sees
 // them in Orders → To notify, and Apple prepares the WhatsApp broadcast list.
 
-export type Signup = { id: number; created_at: string; name: string; phone: string | null; wa_id: string | null; notified_at: string | null }
+export type Signup = { id: number; created_at: string; name: string; phone: string | null; wa_id: string | null; email: string | null; notified_at: string | null }
 
-export const SHOP_URL = () => (process.env.APP_URL || 'https://theyuanfamily.vercel.app').replace(/\/$/, '') + '/order'
+export const SHOP_URL = () => (process.env.APP_URL || 'https://theyuanfamily.com').replace(/\/$/, '') + '/order'
 
 // Malaysian numbers become +60…; a number typed with + and a country code is kept.
 export function cleanPhone(raw: unknown): string | null {
@@ -26,26 +26,34 @@ export function cleanWaId(raw: unknown): string | null {
   return /^[\w.\-]{2,40}$/.test(s) ? s : null
 }
 
-export async function addSignup(input: { name: unknown; phone: unknown; wa_id: unknown }): Promise<{ ok: true; again: boolean } | { ok: false; error: string }> {
+export function cleanEmail(raw: unknown): string | null {
+  const s = String(raw ?? '').trim().toLowerCase()
+  if (!s) return null
+  return s.length <= 120 && /^[^\s@]+@[^\s@]+\.[a-z]{2,}$/.test(s) ? s : null
+}
+
+export async function addSignup(input: { name: unknown; phone: unknown; wa_id: unknown; email?: unknown }): Promise<{ ok: true; again: boolean } | { ok: false; error: string }> {
   const name = String(input.name ?? '').trim().replace(/\s+/g, ' ').slice(0, 80)
   const rawPhone = String(input.phone ?? '').trim(), rawWa = String(input.wa_id ?? '').trim()
   const phone = cleanPhone(rawPhone), wa_id = cleanWaId(rawWa)
+  const rawEmail = String(input.email ?? '').trim(), email = cleanEmail(rawEmail)
   if (name.length < 2) return { ok: false, error: 'Please tell us your name.' }
   if (rawPhone && !phone) return { ok: false, error: 'That phone number doesn’t look right — e.g. 012-345 6789.' }
   if (rawWa && !wa_id) return { ok: false, error: 'That WhatsApp ID doesn’t look right — letters, numbers, dots or underscores only.' }
+  if (rawEmail && !email) return { ok: false, error: 'That email doesn’t look right — e.g. name@gmail.com.' }
   if (!phone && !wa_id) return { ok: false, error: 'Please leave your phone number or WhatsApp ID so we can tell you.' }
 
   // Already signed up (same phone or WhatsApp ID)? Just refresh their name — no duplicates.
   const or = [phone ? `phone.eq.${phone}` : '', wa_id ? `wa_id.ilike.${wa_id}` : ''].filter(Boolean).join(',')
-  const { data: found } = await supabase.from('shop_notify').select('id,phone,wa_id').or(or).limit(1).maybeSingle()
+  const { data: found } = await supabase.from('shop_notify').select('id,phone,wa_id,email').or(or).limit(1).maybeSingle()
   if (found) {
-    await supabase.from('shop_notify').update({ name, phone: phone ?? found.phone, wa_id: wa_id ?? found.wa_id, notified_at: null }).eq('id', found.id)
+    await supabase.from('shop_notify').update({ name, phone: phone ?? found.phone, wa_id: wa_id ?? found.wa_id, email: email ?? found.email, notified_at: null }).eq('id', found.id)
     return { ok: true, again: true }
   }
-  const { error } = await supabase.from('shop_notify').insert({ name, phone, wa_id })
+  const { error } = await supabase.from('shop_notify').insert({ name, phone, wa_id, email })
   if (error) { console.error('[NOTIFY] insert:', error.message); return { ok: false, error: 'Couldn’t save that — please try again.' } }
   const { count } = await supabase.from('shop_notify').select('id', { count: 'exact', head: true }).is('notified_at', null)
-  notifyOwner(`🔔 <b>New “notify me” sign-up</b>\n${esc(name)} · ${esc(phone || '—')}${wa_id ? ` · WA ID ${esc(wa_id)}` : ''}\n📋 ${count ?? '?'} waiting to hear when the gate opens.`).catch(() => {})
+  notifyOwner(`🔔 <b>New “notify me” sign-up</b>\n${esc(name)} · ${esc(phone || '—')}${wa_id ? ` · WA ID ${esc(wa_id)}` : ''}${email ? ` · ${esc(email)}` : ''}\n📋 ${count ?? '?'} waiting to hear when the gate opens.`).catch(() => {})
   return { ok: true, again: false }
 }
 

@@ -290,7 +290,7 @@ export async function runShopTool(name: string, input: any): Promise<string> {
       if (!waiting.length) return JSON.stringify({ status: 'ok', waiting: 0, tell_user: 'Nobody is waiting on the notify list right now.' })
       const custom = String(input?.message || '').trim().slice(0, 600)
       const textFor = (n: string) => custom ? custom.replace(/\{name\}/gi, n.split(/\s+/)[0]) : openMessage(n)
-      const lines = waiting.map((w, i) => `${i + 1}. <b>${esc(w.name)}</b> · ${esc(w.phone || '—')}${w.wa_id ? ` · WA ID <code>${esc(w.wa_id)}</code>` : ''}`)
+      const lines = waiting.map((w, i) => `${i + 1}. <b>${esc(w.name)}</b> · ${esc(w.phone || '—')}${w.wa_id ? ` · WA ID <code>${esc(w.wa_id)}</code>` : ''}${w.email ? ` · ${esc(w.email)}` : ''}`)
       const btns = waiting.filter(w => w.phone).slice(0, 40).map(w => [{ text: `💬 ${w.name.slice(0, 28)}`, url: signupWaLink(w, textFor(w.name))! } as any])
       const idOnly = waiting.filter(w => !w.phone)
       await notifyOwner(
@@ -300,6 +300,8 @@ export async function runShopTool(name: string, input: any): Promise<string> {
         btns,
       )
       const nums = waiting.filter(w => w.phone).map(w => w.phone).join('\n')
+      const mails = waiting.filter(w => w.email).map(w => w.email).join(', ')
+      if (mails) await notifyOwner(`✉️ <b>Emails</b> (optional extra, e.g. for a newsletter):\n<code>${esc(mails)}</code>`)
       if (nums) await notifyOwner(`📋 <b>Numbers for a WhatsApp broadcast list</b> (copy all):\n<code>${esc(nums)}</code>\n\nℹ️ Broadcasts only reach people who saved your number — the buttons above always work.`)
       return JSON.stringify({ status: 'sent_to_owner', waiting: waiting.length, tell_user: 'Say the list and ready message are above with one WhatsApp button per person, nothing was sent to customers, and to tell you "mark them messaged" once done.' })
     }

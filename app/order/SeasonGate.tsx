@@ -49,7 +49,7 @@ export default function SeasonGate() {
 
 // "Notify me when the gate opens": name + phone and/or WhatsApp ID (at least one).
 function NotifyMe() {
-  const [f, setF] = useState({ name: '', phone: '', wa_id: '', website: '' })
+  const [f, setF] = useState({ name: '', phone: '', wa_id: '', email: '', website: '' })
   const [busy, setBusy] = useState(false)
   const [err, setErr] = useState('')
   const [done, setDone] = useState<null | 'new' | 'again'>(null)
@@ -68,6 +68,11 @@ function NotifyMe() {
     <div className="notify-card done" role="status">
       <b>🔔 You’re on the list{done === 'again' ? ' (we updated your details)' : ''}!</b>
       <span>We’ll WhatsApp you the moment the orchard gate opens 💛</span>
+      <div className="notify-next">
+        <b>Now, follow us for more 👇</b>
+        <span>Orchard days, harvest drops and sneak peeks — all on Instagram.</span>
+        <a className="gate-btn ig-cta" href="https://instagram.com/theyuanfamily" target="_blank" rel="noopener noreferrer"><InstagramLogo /> Follow @theyuanfamily</a>
+      </div>
     </div>
   )
   return (
@@ -78,6 +83,7 @@ function NotifyMe() {
       <div className="notify-phone"><em>MY +60</em>
         <input aria-label="Phone number" type="tel" inputMode="tel" placeholder="12-345 6789" autoComplete="tel-national" value={f.phone} onChange={e => setF({ ...f, phone: e.target.value })} /></div>
       <input aria-label="WhatsApp ID (optional)" placeholder="WhatsApp ID (optional)" value={f.wa_id} onChange={e => setF({ ...f, wa_id: e.target.value })} />
+      <input aria-label="Email (optional)" type="email" inputMode="email" placeholder="Email (optional)" autoComplete="email" value={f.email} onChange={e => setF({ ...f, email: e.target.value })} />
       <input className="notify-hp" tabIndex={-1} autoComplete="off" aria-hidden="true" value={f.website} onChange={e => setF({ ...f, website: e.target.value })} />
       {err && <small className="notify-err">{err}</small>}
       <button className="gate-btn wa" disabled={busy}>{busy ? 'Saving…' : 'Notify me 💛'}</button>

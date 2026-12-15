@@ -1169,3 +1169,8 @@ a.shop-back { width: fit-content; }
 .nl-who { display: grid; gap: 2px; min-width: 0; }
 .nl-who small { color: var(--muted, #6B6B80); font-size: 12px; overflow-wrap: anywhere; }
 .nl-act { display: flex; gap: 6px; flex: none; }
+.notify-next { display: grid; gap: 7px; margin-top: 6px; padding-top: 12px; border-top: 1.5px dashed #EBD9A8; }
+.notify-next > b { font-size: 16px; }
+.notify-next > span { font-size: 13px; color: #6B4E2E; }
+.gate-btn.ig-cta { display: flex; align-items: center; justify-content: center; gap: 9px; background: linear-gradient(90deg, #F58529, #DD2A7B 55%, #8134AF); color: #fff; }
+.gate-foot:has(.notify-card.done) > .gate-btn.ig { display: none; }
