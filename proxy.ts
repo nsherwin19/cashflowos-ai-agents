@@ -32,7 +32,16 @@ export async function proxy(req: NextRequest) {
   }
 
   const s = await verifySession(req.cookies.get(COOKIE)?.value)
-  if (!s) return toLogin()
+  if (!s) {
+    // Customers visiting the bare domain go straight to the shop.
+    // Staff can still log in at /login.
+    if (path === '/') {
+      const url = req.nextUrl.clone()
+      url.pathname = '/order'
+      return NextResponse.redirect(url)
+    }
+    return toLogin()
+  }
 
   const u = await fetchSessionUser(s.uid)
   if (u === 'down') {
