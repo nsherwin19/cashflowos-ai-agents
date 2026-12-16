@@ -162,7 +162,7 @@ export async function placeOrder(input: PlaceInput): Promise<PlaceResult> {
       p_order: {
         code, token, name, phone, total,
         address: input.address.trim().slice(0, 300),
-        delivery: deliveryText(when),
+        delivery: deliveryText(when, myToday()),
         note: input.note.trim().slice(0, 300),
         pricing,
       },

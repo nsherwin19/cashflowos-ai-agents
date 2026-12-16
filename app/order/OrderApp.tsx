@@ -2,7 +2,7 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { createPortal } from 'react-dom'
 import { priceOrder, pricingRows, type DiscountTier, type Pricing } from '@/lib/shop-pricing'
-import { ASAP, ASAP_DAYS, ASAP_LABEL, dayLabel, deliveryWindow } from '@/lib/shop-dates'
+import { ASAP, ASAP_DAYS, ASAP_LABEL, beforeSeason, dayLabel, deliveryWindow, firstDay } from '@/lib/shop-dates'
 
 // The public order page: 1) pick fruit  2) your details  3) pay by QR + upload receipt.
 // Stock refreshes every few seconds, so sold-out items lock out live.
@@ -496,16 +496,19 @@ function PromoBox({ applied, onApply }: { applied: { code: string; pct: number }
 // crossed out with a sleepy durian sticker and can't be picked.
 function DatePicker({ today, full, value, onPick }: { today: string; full: string[]; value: string; onPick: (d: string) => void }) {
   const days = deliveryWindow(today)
+  const waiting = beforeSeason(today)
+  const from = dayLabel(firstDay(today))
   return (
     <fieldset className="shop-field shop-dates">
       <legend>When would you like your durian?</legend>
       <p className="shop-dates-note">
         🌳 We’re a small private orchard, so what’s ready changes every day — a little like luck!
-        Pick <b>ASAP</b> and you’ll get your durian within the next {ASAP_DAYS} days (if we can’t make it in {ASAP_DAYS} days, we’ll tell you).
+        {waiting && <><b>Deliveries start {from}.</b> </>}
+        Pick <b>ASAP</b> and you’ll get your durian within {waiting ? `${ASAP_DAYS} days from ${from}` : `the next ${ASAP_DAYS} days`} (if we can’t make it in {ASAP_DAYS} days, we’ll tell you).
         Don’t worry — it’s always harvested fresh that day.
       </p>
       <button type="button" className={`shop-asap${value === ASAP ? ' on' : ''}`} aria-pressed={value === ASAP} onClick={() => onPick(ASAP)}>
-        <span>{ASAP_LABEL}</span><small>within {ASAP_DAYS} days</small>
+        <span>{ASAP_LABEL}</span><small>{waiting ? `within ${ASAP_DAYS} days from ${from}` : `within ${ASAP_DAYS} days`}</small>
       </button>
       <div className="shop-days">
         {days.map(d => {

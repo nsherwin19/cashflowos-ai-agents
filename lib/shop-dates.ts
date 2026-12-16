@@ -21,9 +21,23 @@ export function plusDays(iso: string, n: number): string {
   return d.toISOString().slice(0, 10)
 }
 
-// The dates a customer can choose: tomorrow … 7 days from today.
+// First day of deliveries this season. Before it, customers can only pick
+// this day onwards; from then on it's the usual tomorrow … 7 days.
+export const SEASON_START = '2026-12-29'
+
+// The earliest day a customer can get a delivery: tomorrow, but never before SEASON_START.
+export function firstDay(today: string): string {
+  const t = plusDays(today, 1)
+  return t > SEASON_START ? t : SEASON_START
+}
+
+// True while we're still waiting for the season's first delivery day.
+export const beforeSeason = (today: string) => firstDay(today) > plusDays(today, 1)
+
+// The dates a customer can choose: 7 days starting from firstDay().
 export function deliveryWindow(today: string, n = DAYS_AHEAD): string[] {
-  return Array.from({ length: n }, (_, i) => plusDays(today, i + 1))
+  const start = firstDay(today)
+  return Array.from({ length: n }, (_, i) => plusDays(start, i))
 }
 
 // "Sat 19 Dec"
@@ -32,8 +46,11 @@ export function dayLabel(iso: string): string {
 }
 
 // What gets saved on the order (and shown to the owner / in the 9am brief).
-export function deliveryText(choice: string): string {
-  return choice === ASAP ? `ASAP - just feed me (within ${ASAP_DAYS} days)` : `${choice} (${dayLabel(choice)})`
+export function deliveryText(choice: string, today?: string): string {
+  if (choice !== ASAP) return `${choice} (${dayLabel(choice)})`
+  return today && beforeSeason(today)
+    ? `ASAP - just feed me (within ${ASAP_DAYS} days from ${dayLabel(firstDay(today))})`
+    : `ASAP - just feed me (within ${ASAP_DAYS} days)`
 }
 
 // Clean list of full days: valid dates from today on. ASAP is never full, so it's dropped.

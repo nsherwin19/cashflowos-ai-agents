@@ -2,7 +2,7 @@ import 'server-only'
 import { supabase } from './supabase'
 import { getSettings } from './shop'
 import { mapsReady } from './shop-maps'
-import { ASAP_DAYS, dayLabel, myToday, plusDays } from './shop-dates'
+import { ASAP_DAYS, dayLabel, firstDay, myToday, plusDays } from './shop-dates'
 
 // After the owner taps ✅ on a payment, Apple plans the delivery:
 //   1. the date — a chosen day stays; an ASAP order gets the busiest open day
@@ -45,13 +45,15 @@ export async function planOrderDate(orderId: number): Promise<{ date: string | n
 
   const today = myToday()
   const ordered = myToday(new Date(o.created_at))
-  const last = [plusDays(ordered, ASAP_DAYS), plusDays(today, 1)].sort()[1]
+  // ASAP = within ASAP_DAYS of the earliest delivery day (tomorrow, or the season's first day).
+  const start = firstDay(today)
+  const last = [plusDays(firstDay(ordered), ASAP_DAYS - 1), start].sort()[1]
   const settings = await getSettings()
   const full = new Set<string>((settings as any).full_days ?? [])
   const counts = await paidCountByDate()
   const options: string[] = []
-  for (let d = plusDays(today, 1); d <= last; d = plusDays(d, 1)) if (!full.has(d)) options.push(d)
-  if (!options.length) options.push(plusDays(today, 1))
+  for (let d = start; d <= last; d = plusDays(d, 1)) if (!full.has(d)) options.push(d)
+  if (!options.length) options.push(start)
   // Busiest day first (share the drive), then the soonest.
   const date = [...options].sort((a, b) => (counts.get(b) ?? 0) - (counts.get(a) ?? 0) || a.localeCompare(b))[0]
 
