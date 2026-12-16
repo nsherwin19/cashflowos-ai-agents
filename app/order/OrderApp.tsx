@@ -213,7 +213,7 @@ export default function OrderApp({ items: initial, open: initialOpen, announceme
 
   return (
     <div className="shop" ref={top}>
-      <div className="shop-card">
+      <div className={`shop-card shop-step-${step}`}>
         <div className="shop-progress" aria-label={`Step ${step} of 3`}>
           {[1, 2, 3].map(n => <span key={n} className={n <= step ? 'on' : ''} />)}
         </div>
