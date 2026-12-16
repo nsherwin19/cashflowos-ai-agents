@@ -3,7 +3,7 @@ import { createHmac, randomBytes } from 'crypto'
 import { PDFDocument, StandardFonts, degrees, rgb, type PDFFont, type PDFPage } from 'pdf-lib'
 import { supabase } from './supabase'
 import { getProducts, getSettings, findProduct, orderLine } from './shop'
-import { bulkPct, deliveryFee, round2 } from './shop-pricing'
+import { bulkPct, offerFee, round2 } from './shop-pricing'
 import { mapsReady } from './shop-maps'
 import { myToday, plusDays } from './shop-dates'
 
@@ -168,7 +168,7 @@ async function buildDoc(input: DraftInput, keepKm?: number | null): Promise<{ ok
   if (typeof input.delivery_fee === 'number' && input.delivery_fee >= 0) { fee = round2(input.delivery_fee); km = keepKm ?? null }
   else if (address) {
     km = await kmToAddress(settings.delivery.anchor, address)
-    if (km !== null) fee = deliveryFee(km, settings.delivery.bands)
+    if (km !== null) fee = offerFee(km, round2(subtotal - bulk - extra), settings.delivery)?.fee ?? null
   }
   const pricing: DocPricing = {
     subtotal, bulk_pct: bp, bulk, extra_pct: xp, extra,

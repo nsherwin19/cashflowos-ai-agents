@@ -1,7 +1,7 @@
 'use client'
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { createPortal } from 'react-dom'
-import { priceOrder, pricingRows, type DiscountTier, type Pricing } from '@/lib/shop-pricing'
+import { nextOffer, priceOrder, pricingRows, type DeliveryBand, type DeliveryOffer, type DiscountTier, type Pricing } from '@/lib/shop-pricing'
 import { fits, needOf } from '@/lib/shop-boxes'
 import { ASAP, ASAP_DAYS, ASAP_LABEL, beforeSeason, dayLabel, deliveryWindow, firstDay } from '@/lib/shop-dates'
 
@@ -49,9 +49,10 @@ async function shrink(file: File): Promise<File> {
 type Extra = { label: string; amount: number }
 type Placed = { code: string; token: string; total: number; lines: { label: string; qty: number; total: number }[]; extras?: Extra[]; feeToConfirm?: boolean }
 
-export default function OrderApp({ items: initial, open: initialOpen, announcement, today: initialToday, fullDays, dayLeft, hasQr, payee, tiers, hasPromo, maps, maxKm }: {
+export default function OrderApp({ items: initial, open: initialOpen, announcement, today: initialToday, fullDays, dayLeft, hasQr, payee, tiers, hasPromo, maps, maxKm, delivery }: {
   items: ShopItem[]; open: boolean; announcement: string; today: string; fullDays: string[]; dayLeft: Record<string, Record<string, number>>; hasQr: boolean; payee: string
   tiers: DiscountTier[]; hasPromo: boolean; maps: boolean; maxKm: number
+  delivery: { bands: DeliveryBand[]; offers: DeliveryOffer[] }
 }) {
   const [items, setItems] = useState(initial)
   const [open, setOpen] = useState(initialOpen)
@@ -142,7 +143,9 @@ export default function OrderApp({ items: initial, open: initialOpen, announceme
   }), [cart, items])
   const subtotal = lines.reduce((s, l) => s + l.total, 0)
   const pricing = priceOrder(subtotal, tiers, promo ? { code: promo.code, pct: promo.pct, active: true } : null, promo?.code ?? null,
-    { fee: maps ? place?.fee ?? null : null, km: maps ? place?.km ?? null : null })
+    { fee: maps ? place?.fee ?? null : null, km: maps ? place?.km ?? null : null }, delivery)
+  const goods = pricing.subtotal - pricing.bulk - pricing.promo
+  const feeTip = maps && place ? nextOffer(place.km, goods, delivery) : null
   const total = pricing.total
   const nextTier = [...tiers].sort((a, b) => a.over - b.over).find(t => subtotal <= t.over && t.pct > pricing.bulk_pct)
   const count = cart.reduce((s, l) => s + l.qty, 0)
@@ -229,7 +232,13 @@ export default function OrderApp({ items: initial, open: initialOpen, announceme
                 <button type="button" aria-label="Dismiss" onClick={() => setUnpaid(null)}>✕</button>
               </div>
             )}
-            {tiers.length ? <div className="shop-tiers">🎁 Order discounts: {[...tiers].sort((a, b) => a.over - b.over).map(t => `${t.pct}% off above ${rm(t.over)}`).join(' · ')}</div> : null}
+            {tiers.length ? (
+              <div className="shop-tiers shop-tiers-list">
+                <b>🎁 Order discounts</b>
+                <ul>{[...tiers].sort((a, b) => a.over - b.over).map(t => <li key={t.over}><span>&gt; {rm(t.over)}</span><b>{t.pct}% discount</b></li>)}</ul>
+              </div>
+            ) : null}
+            {maps && delivery.bands.length ? <DeliveryNote d={delivery} /> : null}
 
             <div className="shop-list">
               {items.map(it => {
@@ -292,6 +301,7 @@ export default function OrderApp({ items: initial, open: initialOpen, announceme
               {!maps ? <div className="muted"><span>Delivery</span><b>we’ll WhatsApp you</b></div> : null}
               <div className="tot"><span>Total</span><b>{rm(total)}</b></div>
             </div>
+            {feeTip && <p className="shop-feetip">🚚 Spend above {rm(feeTip.over)} (just over {rm(Math.max(0, feeTip.over - goods))} more) for {feeTip.fee === 0 ? 'FREE delivery' : `${rm(feeTip.fee)} delivery`}!</p>}
             <label className="shop-field"><span>Full name</span>
               <input required value={form.name} onChange={e => setForm({ ...form, name: e.target.value })} placeholder="Full name" autoComplete="name" /></label>
             <label className="shop-field"><span>WhatsApp number</span>
@@ -609,6 +619,50 @@ function Photos({ srcs, name, emoji }: { srcs: string[]; name: string; emoji: st
             <div className="shop-lb-count">{big + 1} / {srcs.length}</div>
           </>}
           <button type="button" className="shop-lb-close" aria-label="Close photos" onClick={() => setBig(null)}>✕</button>
+        </div>,
+        document.body,
+      )}
+    </>
+  )
+}
+
+// One quiet line ("Delivery from RM 10 · FREE delivery above RM 200 · See fees"); tapping
+// "See fees" opens the full table in a pop-up, like a size guide.
+function DeliveryNote({ d }: { d: { bands: DeliveryBand[]; offers: DeliveryOffer[] } }) {
+  const [show, setShow] = useState(false)
+  useEffect(() => {
+    if (!show) return
+    const esc = (e: KeyboardEvent) => { if (e.key === 'Escape') setShow(false) }
+    document.addEventListener('keydown', esc)
+    return () => document.removeEventListener('keydown', esc)
+  }, [show])
+  const bands = [...d.bands].sort((a, b) => a.upto - b.upto)
+  const offers = [...d.offers].sort((a, b) => a.over - b.over)
+  const firstFree = offers.find(o => o.fees.some(f => f === 0))
+  const cell = (n: number) => (n === 0 ? <b className="free">FREE</b> : rm(n))
+  const rows = [
+    { label: 'Normal', fees: bands.map(b => b.fee) },
+    ...offers.map(o => ({ label: `Above ${rm(o.over)}`, fees: bands.map((b, i) => (typeof o.fees[i] === 'number' ? o.fees[i] : b.fee)) })),
+  ]
+  return (
+    <>
+      <p className="shop-deliv-note">
+        🚚 Delivery from {rm(Math.min(...bands.map(b => b.fee)))}
+        {firstFree ? <> · <b>FREE delivery</b> above {rm(firstFree.over)}</> : null}
+        {' · '}<button type="button" className="shop-deliv-link" onClick={() => setShow(true)}>See fees</button>
+      </p>
+      {show && createPortal(
+        <div className="shop-modal" role="dialog" aria-modal="true" aria-label="Delivery fees" onClick={() => setShow(false)}>
+          <div className="shop-modal-card" onClick={e => e.stopPropagation()}>
+            <button type="button" className="shop-modal-x" aria-label="Close" onClick={() => setShow(false)}>×</button>
+            <h3>🚚 Delivery fees</h3>
+            <p className="shop-modal-sub">By driving distance from AEON Cheras Selatan, up to {bands[bands.length - 1].upto} km. Order total is after discounts.</p>
+            <table className="shop-deliv-table">
+              <thead><tr><th>Order total</th>{bands.map((b, i) => <th key={b.upto}>{i === 0 ? '0' : bands[i - 1].upto}–{b.upto} km</th>)}</tr></thead>
+              <tbody>{rows.map(r => <tr key={r.label}><th>{r.label}</th>{r.fees.map((f, i) => <td key={i}>{cell(f)}</td>)}</tr>)}</tbody>
+            </table>
+            <p className="shop-modal-sub">Your exact fee shows once you pick your address.</p>
+          </div>
         </div>,
         document.body,
       )}

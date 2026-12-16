@@ -85,7 +85,7 @@ export async function saveShopSettings(fd: FormData): Promise<Res> {
   const bands = pairs('delivery_bands').filter(([k, f]) => k > 0 && f >= 0).map(([upto, fee]) => ({ upto, fee })).sort((x, y) => x.upto - y.upto)
   const anchor = str('delivery_anchor').slice(0, 200)
   if (!anchor || !bands.length) return { ok: false, message: 'Delivery needs a starting address and at least one distance line.' }
-  await setSetting('delivery', { anchor, bands })
+  await setSetting('delivery', { anchor, bands, offers: (await getSettings()).delivery.offers ?? [] }) // keep the free-delivery offers
 
   const qr = fd.get('qr')
   if (qr instanceof File && qr.size > 0) {

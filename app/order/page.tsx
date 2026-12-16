@@ -37,6 +37,7 @@ export default async function OrderPage({ searchParams }: { searchParams: Promis
       hasPromo={settings.promos.some(p => p.active)}
       maps={mapsReady()}
       maxKm={Math.max(0, ...settings.delivery.bands.map(b => b.upto))}
+      delivery={{ bands: settings.delivery.bands, offers: settings.delivery.offers ?? [] }}
     />
   )
 }

@@ -36,7 +36,7 @@ export type ShopSettings = {
   full_days: string[] // delivery dates marked full by the owner
   day_caps: Caps // per delivery date, boxes per stock pool, e.g. { '2026-12-29': { royale: 3, blackthorn: 5 } }
 }
-const DEFAULT_DELIVERY: DeliverySettings = { anchor: 'AEON Cheras Selatan, Jalan Cheras Perdana, 43200 Balakong, Selangor', bands: [{ upto: 10, fee: 10 }, { upto: 20, fee: 15 }, { upto: 30, fee: 20 }] }
+const DEFAULT_DELIVERY: DeliverySettings = { anchor: 'AEON Cheras Selatan, Jalan Cheras Perdana, 43200 Balakong, Selangor', bands: [{ upto: 10, fee: 10 }, { upto: 25, fee: 15 }, { upto: 30, fee: 20 }] }
 
 export const STATUS_LABEL: Record<string, string> = {
   awaiting_payment: 'Waiting for payment',
@@ -74,7 +74,8 @@ export async function getSettings(): Promise<ShopSettings> {
       .filter((p: any) => p && typeof p.code === 'string' && p.code.trim())
       .map((p: any) => ({ code: String(p.code).trim().toUpperCase(), pct: Number(p.pct) || 0, active: p.active !== false })),
     delivery: m.delivery && Array.isArray(m.delivery.bands) && m.delivery.anchor
-      ? { anchor: String(m.delivery.anchor), bands: m.delivery.bands.map((b: any) => ({ upto: Number(b.upto), fee: Number(b.fee) })).filter((b: { upto: number; fee: number }) => b.upto > 0 && b.fee >= 0) }
+      ? { anchor: String(m.delivery.anchor), bands: m.delivery.bands.map((b: any) => ({ upto: Number(b.upto), fee: Number(b.fee) })).filter((b: { upto: number; fee: number }) => b.upto > 0 && b.fee >= 0),
+          offers: Array.isArray(m.delivery.offers) ? m.delivery.offers.map((o: any) => ({ over: Number(o.over), fees: Array.isArray(o.fees) ? o.fees.map(Number) : [] })).filter((o: { over: number }) => o.over >= 0) : [] }
       : DEFAULT_DELIVERY,
     full_days: cleanFull(m.full_days, myToday()),
     day_caps: cleanCaps(m.day_caps),
@@ -186,7 +187,7 @@ export async function placeOrder(input: PlaceInput): Promise<PlaceResult> {
   if (input.promo?.trim() && !promo) {
     return { ok: false, error: 'That promo code isn’t valid.' }
   }
-  const pricing = priceOrder(lines.reduce((s, l) => s + l.line_total, 0), settings.discount_tiers, promo, input.promo || null, delivery)
+  const pricing = priceOrder(lines.reduce((s, l) => s + l.line_total, 0), settings.discount_tiers, promo, input.promo || null, delivery, settings.delivery)
   const total = pricing.total
   const token = randomBytes(18).toString('base64url')
 
