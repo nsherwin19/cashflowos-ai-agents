@@ -2,7 +2,7 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { createPortal } from 'react-dom'
 import { priceOrder, pricingRows, type DiscountTier, type Pricing } from '@/lib/shop-pricing'
-import { boxesOf } from '@/lib/shop-boxes'
+import { fits, needOf } from '@/lib/shop-boxes'
 import { ASAP, ASAP_DAYS, ASAP_LABEL, beforeSeason, dayLabel, deliveryWindow, firstDay } from '@/lib/shop-dates'
 
 // The public order page: 1) pick fruit  2) your details  3) pay by QR + upload receipt.
@@ -50,13 +50,14 @@ type Extra = { label: string; amount: number }
 type Placed = { code: string; token: string; total: number; lines: { label: string; qty: number; total: number }[]; extras?: Extra[]; feeToConfirm?: boolean }
 
 export default function OrderApp({ items: initial, open: initialOpen, announcement, today: initialToday, fullDays, dayLeft, hasQr, payee, tiers, hasPromo, maps, maxKm }: {
-  items: ShopItem[]; open: boolean; announcement: string; today: string; fullDays: string[]; dayLeft: Record<string, number>; hasQr: boolean; payee: string
+  items: ShopItem[]; open: boolean; announcement: string; today: string; fullDays: string[]; dayLeft: Record<string, Record<string, number>>; hasQr: boolean; payee: string
   tiers: DiscountTier[]; hasPromo: boolean; maps: boolean; maxKm: number
 }) {
   const [items, setItems] = useState(initial)
   const [open, setOpen] = useState(initialOpen)
   const [cart, setCart] = useState<Line[]>([])
-  const boxes = boxesOf(cart) // durian boxes in the basket — counts against each day's limit
+  const need = needOf(cart) // how much of each day's stock the basket uses
+  const needKey = JSON.stringify(need)
   const [step, setStep] = useState<1 | 2 | 3>(1)
   const [pick, setPick] = useState<Record<string, string>>({})
   const [notice, setNotice] = useState('')
@@ -119,11 +120,11 @@ export default function OrderApp({ items: initial, open: initialOpen, announceme
     if (d !== ASAP && (full.includes(d) || !deliveryWindow(today).includes(d))) {
       setForm(f => ({ ...f, delivery: '' }))
       setErr(`Sorry — ${dayLabel(d)} just filled up. Please pick another day, or ASAP.`)
-    } else if (d !== ASAP && left[d] !== undefined && boxes > left[d]) {
+    } else if (d !== ASAP && !fits(need, left[d])) {
       setForm(f => ({ ...f, delivery: '' }))
-      setErr(`Sorry — ${dayLabel(d)} only has ${left[d]} box${left[d] === 1 ? '' : 'es'} left. Please pick another day, or ASAP.`)
+      setErr(`Sorry — ${dayLabel(d)} doesn’t have room for your basket any more. Please pick another day, or ASAP.`)
     }
-  }, [full, left, boxes, today, form.delivery])
+  }, [full, left, needKey, today, form.delivery])
 
   // Something in the basket just sold out → take it out and say so.
   useEffect(() => {
@@ -306,7 +307,7 @@ export default function OrderApp({ items: initial, open: initialOpen, announceme
               <label className="shop-field"><span>Delivery address</span>
                 <textarea required rows={3} value={form.address} onChange={e => setForm({ ...form, address: e.target.value })} placeholder="Street, area, postcode, city" autoComplete="street-address" /></label>
             )}
-            <DatePicker today={today} full={full} left={left} boxes={boxes} value={form.delivery} onPick={d => { setErr(''); setForm({ ...form, delivery: d }) }} />
+            <DatePicker today={today} full={full} left={left} need={need} value={form.delivery} onPick={d => { setErr(''); setForm({ ...form, delivery: d }) }} />
             <label className="shop-field"><span>Anything else? <i>(optional)</i></span>
               <input value={form.note} onChange={e => setForm({ ...form, note: e.target.value })} placeholder="e.g. call when you arrive, gate code" /></label>
             {hasPromo && <PromoBox applied={promo} onApply={setPromo} />}
@@ -501,9 +502,9 @@ function PromoBox({ applied, onApply }: { applied: { code: string; pct: number }
 
 // When to deliver: ASAP (within 3 days) or one of the next 7 days. Full days are
 // crossed out with a sleepy durian sticker and can't be picked.
-function DatePicker({ today, full, left, boxes, value, onPick }: { today: string; full: string[]; left: Record<string, number>; boxes: number; value: string; onPick: (d: string) => void }) {
+function DatePicker({ today, full, left, need, value, onPick }: { today: string; full: string[]; left: Record<string, Record<string, number>>; need: Record<string, number>; value: string; onPick: (d: string) => void }) {
   const days = deliveryWindow(today)
-  const noRoom = (d: string) => full.includes(d) || (left[d] !== undefined && (left[d] === 0 || boxes > left[d]))
+  const noRoom = (d: string) => full.includes(d) || !fits(need, left[d])
   const asapOk = days.some(d => !noRoom(d))
   const waiting = beforeSeason(today)
   const from = dayLabel(firstDay(today))
@@ -521,22 +522,21 @@ function DatePicker({ today, full, left, boxes, value, onPick }: { today: string
       </button>
       <div className="shop-days">
         {days.map(d => {
-          const isFull = full.includes(d) || left[d] === 0
-          const tooMany = !isFull && left[d] !== undefined && boxes > left[d]
+          const isFull = full.includes(d)
+          const tooMany = !isFull && !fits(need, left[d])
           const [wd, dd, mm] = dayLabel(d).split(' ')
           return (
             <button key={d} type="button" className={`shop-day${value === d ? ' on' : ''}${isFull ? ' full' : ''}`} disabled={isFull || tooMany} aria-pressed={value === d}
-              aria-label={`${dayLabel(d)}${isFull ? ' — sold out' : left[d] !== undefined ? ` — ${left[d]} boxes left` : ''}`} onClick={() => onPick(d)}>
+              aria-label={`${dayLabel(d)}${isFull ? ' — sold out' : tooMany ? ' — no room for your basket' : ''}`} onClick={() => onPick(d)}>
               <small>{wd}</small><b>{dd}</b><small>{mm}</small>
-              {!isFull && left[d] !== undefined && left[d] <= 3 && <em className="shop-day-left">{left[d]} left</em>}
               {isFull && <DurianSticker />}
             </button>
           )
         })}
       </div>
       {full.some(d => days.includes(d)) && <small className="shop-dates-key"><DurianSticker inline /> = sold out for that day</small>}
-      {days.some(d => !full.includes(d) && left[d] !== undefined && left[d] > 0 && boxes > left[d]) &&
-        <small className="shop-dates-key">Faded days don’t have room for {boxes} boxes — pick another day, or ASAP.</small>}
+      {days.some(d => !full.includes(d) && !fits(need, left[d])) &&
+        <small className="shop-dates-key">Faded days are sold out for what’s in your basket — pick another day, or ASAP.</small>}
     </fieldset>
   )
 }
