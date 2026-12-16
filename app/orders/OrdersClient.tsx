@@ -113,7 +113,7 @@ export function ShopSettingsForm({ s }: { s: Cfg }) {
         <input name="payee_name" defaultValue={s.payee_name} placeholder="As shown on the payment receipt" /></label>
       <label className="ss-row"><span><b>Message at the top of the shop</b></span>
         <textarea name="announcement" rows={2} defaultValue={s.announcement} /></label>
-      <div className="ss-row"><span><b>Sold-out delivery days</b> — tick a day to cross it out on the order page (customers can’t pick it). ASAP is always open. You can also just tell Apple “Saturday is full”.</span>
+      <div className="ss-row"><span><b>Sold-out delivery days</b> — tick a day to cross it out on the order page (customers can’t pick it). ASAP goes to the nearest day with room. Box limits per day: tell Apple “29 Dec only 5 boxes”.</span>
         <div className="ss-days">
           {deliveryWindow(s.today).map(d => (
             <label key={d} className="ss-day"><input type="checkbox" name="full" value={d} defaultChecked={s.full_days.includes(d)} />

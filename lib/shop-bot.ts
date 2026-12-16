@@ -53,13 +53,17 @@ export const SHOP_TOOLS = [
     description:
       'See or change which DELIVERY DAYS are full on the online order page. Customers choose "ASAP - just feed me" (within 3 days) or one of the next 7 days; ' +
       'a full day is crossed out with a sold-out durian sticker and nobody can pick it. Use for "Saturday is full", "no more deliveries on the 20th", ' +
-      '"tomorrow fully booked", "open Sunday again", "which days are full?". ASAP is ALWAYS available and can never be marked full. ' +
+      '"tomorrow fully booked", "open Sunday again", "which days are full?". ASAP cannot be marked full itself — it takes the nearest day with room. ' +
+      'Each day can also have a BOX LIMIT (durian boxes: Royale, Taster, Musang King, Black Thorn): when its boxes are all booked it sells out by itself ' +
+      'and ASAP orders go to the nearest day with room. Set limits with caps, e.g. {"2026-12-29": 5}; null removes a limit. ' +
+      'Use for "29 Dec only 5 boxes", "how many boxes left on Saturday?", "add 3 more boxes to the 30th" (read first, then set the new total). ' +
       'Dates are YYYY-MM-DD in Malaysia time. If unsure which date the owner means, first call with no arguments: ' +
-      'it returns today and the next 7 days with their weekday names.',
+      'it returns today and the next 7 days with their weekday names, limits, booked and left.',
     input_schema: {
       type: 'object' as const,
       properties: {
         full: { type: 'array', items: { type: 'string' }, description: 'Days to mark FULL, e.g. ["2026-12-19"].' },
+        caps: { type: 'object', additionalProperties: { type: ['number', 'null'] }, description: 'Box limit per day, e.g. {"2026-12-29": 5}. null = no limit.' },
         open: { type: 'array', items: { type: 'string' }, description: 'Days to OPEN again.' },
       },
     },
@@ -217,6 +221,17 @@ export async function runShopTool(name: string, input: any): Promise<string> {
       if ([...add, ...del].includes(ASAP)) return JSON.stringify({ status: 'error', message: 'ASAP is always available — it can never be blocked. Mark specific dates instead.' })
       const bad = [...add, ...del].filter(d => !ok(d))
       if (bad.length) return JSON.stringify({ status: 'error', message: `Not a usable date: ${bad.join(', ')}. Use YYYY-MM-DD from today (${today}) on.` })
+      const capIn = input?.caps && typeof input.caps === 'object' ? Object.entries(input.caps as Record<string, unknown>) : []
+      const badCap = capIn.filter(([d, n]) => !ok(norm(d)) || (n !== null && !(Number.isFinite(Number(n)) && Number(n) >= 0)))
+      if (badCap.length) return JSON.stringify({ status: 'error', message: `Bad box limit: ${badCap.map(([d, n]) => `${d}=${n}`).join(', ')}. Use YYYY-MM-DD from today on and a number of boxes.` })
+      if (capIn.length) {
+        const caps = { ...settings.day_caps }
+        for (const [d, n] of capIn) { if (n === null) delete caps[norm(d)]; else caps[norm(d)] = Math.floor(Number(n)) }
+        for (const d of Object.keys(caps)) if (d < today) delete caps[d]
+        await setSetting('day_caps', caps)
+        settings.day_caps = caps
+        await log(`Delivery box limits: ${capIn.map(([d, n]) => `${dayLabel(norm(d))} ${n === null ? 'no limit' : `${n} boxes`}`).join(', ')}`, { caps: Object.fromEntries(capIn) })
+      }
       let full = settings.full_days
       if (add.length || del.size) {
         full = cleanFull([...full.filter(d => !del.has(d)), ...add.filter(d => !del.has(d))], today)
@@ -225,12 +240,19 @@ export async function runShopTool(name: string, input: any): Promise<string> {
         await log(`Delivery days — full: ${add.map(nice).join(', ') || '—'}; open: ${[...del].map(nice).join(', ') || '—'}`, { full: add, open: [...del] })
       }
       const win = deliveryWindow(today)
+      const { bookedByDay, roomFor } = await import('./shop-capacity')
+      const booked = await bookedByDay()
+      const changed = add.length || del.size || capIn.length
       return JSON.stringify({
-        status: add.length || del.size ? 'updated' : 'ok', today: `${today} (${dayLabel(today)})`,
-        asap: 'always open',
-        next_7_days: win.map(d => ({ date: d, day: dayLabel(d), status: full.includes(d) ? 'FULL' : 'open' })),
+        status: changed ? 'updated' : 'ok', today: `${today} (${dayLabel(today)})`,
+        asap: 'goes to the nearest day with boxes left',
+        next_7_days: win.map(d => {
+          const r = roomFor(d, settings.day_caps, booked)
+          return { date: d, day: dayLabel(d), status: full.includes(d) ? 'FULL (marked)' : r.left === 0 ? 'SOLD OUT' : 'open', box_limit: r.cap ?? 'none', boxes_booked: r.booked, boxes_left: r.left ?? 'no limit' }
+        }),
+        later_box_limits: Object.entries(settings.day_caps).filter(([d]) => !win.includes(d)).map(([d, n]) => `${d} (${dayLabel(d)}): ${n} boxes, ${booked.get(d) ?? 0} booked`),
         later_full_days: full.filter(d => !win.includes(d)).map(d => `${d} (${dayLabel(d)})`),
-        tell_user: add.length || del.size ? 'Say it is live on the order page now; list the full days.' : undefined,
+        tell_user: changed ? 'Say it is live on the order page now; list the full days and box limits.' : undefined,
       })
     }
 

@@ -6,7 +6,9 @@ import { cleanFull, myToday } from '@/lib/shop-dates'
 import { revalidatePath } from 'next/cache'
 import { supabase } from '@/lib/supabase'
 import { requireUser, logActivity } from '@/lib/users'
-import { bookPaid, rejectOrder, setSetting, updateProduct } from '@/lib/shop'
+import { bookPaid, getSettings, notifyOwner, rejectOrder, setSetting, updateProduct } from '@/lib/shop'
+import { reopenNote } from '@/lib/shop-capacity'
+import { boxesOf } from '@/lib/shop-boxes'
 import { markNotified } from '@/lib/shop-notify'
 
 type Res = { ok: boolean; message?: string }
@@ -41,10 +43,12 @@ export async function markDelivered(orderId: number): Promise<Res> {
 
 export async function cancelOrder(orderId: number): Promise<Res> {
   const me = await guard(); if (!me) return { ok: false, message: 'Please log in again.' }
-  const { data: o } = await supabase.from('shop_orders').select('code,status,cash_in_id').eq('id', orderId).maybeSingle()
+  const { data: o } = await supabase.from('shop_orders').select('code,status,cash_in_id,delivery,items').eq('id', orderId).maybeSingle()
   if (!o || ['cancelled', 'rejected', 'delivered'].includes(o.status)) return { ok: false, message: 'Already closed.' }
   if (o.cash_in_id) await supabase.from('records').update({ status: 'archived' }).eq('id', o.cash_in_id)
   await supabase.rpc('shop_release_order', { p_id: orderId, p_status: 'cancelled' })
+  const note = await reopenNote(o.delivery, boxesOf(Array.isArray(o.items) ? o.items : []), await getSettings())
+  if (note) notifyOwner(note).catch(() => {})
   await logActivity(me, 'shop.cancelled', `Order ${o.code} cancelled (stock returned)`, { order_id: orderId })
   revalidatePath('/orders')
   return { ok: true }

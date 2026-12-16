@@ -4,6 +4,7 @@ import OrderApp, { type ShopItem } from './OrderApp'
 import SeasonGate from './SeasonGate'
 import { mapsReady } from '@/lib/shop-maps'
 import { myToday } from '@/lib/shop-dates'
+import { dayAvailability } from '@/lib/shop-capacity'
 
 export const dynamic = 'force-dynamic'
 export const metadata: Metadata = {
@@ -16,6 +17,7 @@ export default async function OrderPage({ searchParams }: { searchParams: Promis
   const [products, settings, sp] = await Promise.all([getProducts(), getSettings(), searchParams])
   // Off-season (or ?gate=1 preview): show the closed orchard gate instead of the shop.
   if (!settings.season_open || sp?.gate === '1') return <SeasonGate />
+  const days = await dayAvailability(settings)
   const items: ShopItem[] = products.map(p => ({
     id: p.id, name: p.name, description: p.description, image: p.image_url, images: (p.gallery?.length ? p.gallery : p.image_url ? [p.image_url] : []).slice(0, 6), emoji: p.emoji,
     unit: p.unit, price: p.price, variants: p.variants, tiers: p.tiers, max: p.max_qty,
@@ -27,7 +29,8 @@ export default async function OrderPage({ searchParams }: { searchParams: Promis
       open={settings.orders_open}
       announcement={settings.announcement}
       today={myToday()}
-      fullDays={settings.full_days}
+      fullDays={days.full}
+      dayLeft={days.left}
       hasQr={!!settings.qr_path}
       payee={settings.payee_name}
       tiers={settings.discount_tiers}

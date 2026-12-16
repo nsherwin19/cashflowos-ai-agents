@@ -542,7 +542,7 @@ async function answerWithTools(chatId: number, text: string, apiKey: string): Pr
     `close/open orders, ALWAYS call shop_update or shop_open in THIS message (even if a similar change was made ` +
     `earlier) — it goes live instantly — then confirm in one line. Never say the shop changed unless the tool ` +
     `returned status updated in this message. When the owner says a delivery day is full / open again ("Saturday full", ` +
-    `"open the 20th"), call shop_delivery_days in THIS message (ASAP is ALWAYS open and can never be blocked) — call it with no arguments first if you need ` +
+    `"open the 20th"), call shop_delivery_days in THIS message (ASAP itself can't be blocked; it goes to the nearest day with boxes left; box limits per day use the caps argument) — call it with no arguments first if you need ` +
     `the dates for weekday names. ` +
     `Use shop_stock to check, shop_orders for "any orders?". For the "notify me" sign-ups from the off-season page use shop_notify_list ` +
     `("how many signed up?" = count; "blast the notify list" / "tell everyone we\'re open" = blast, which only sends YOU the list and WhatsApp buttons).\n` +

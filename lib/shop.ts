@@ -4,7 +4,9 @@ import { createHash, randomBytes } from 'node:crypto'
 import { supabase } from './supabase'
 import { sendMessage, sendWithButtons } from './telegram'
 import { rm } from './records'
-import { ASAP, cleanFull, deliveryText, deliveryWindow, myToday } from './shop-dates'
+import { ASAP, cleanFull, dayLabel, deliveryText, deliveryWindow, myToday } from './shop-dates'
+import { boxesOf } from './shop-boxes'
+import { bookedByDay, nearestDay, reopenNote, roomFor } from './shop-capacity'
 import { findPromo, priceOrder, pricingRows, deliveryFee, maxKm, round2, type DiscountTier, type Promo, type DeliverySettings, type Pricing } from './shop-pricing'
 import { mapsReady, readQuote } from './shop-maps'
 
@@ -31,7 +33,8 @@ export type Order = {
 export type ShopSettings = {
   orders_open: boolean; season_open: boolean; payee_name: string; announcement: string; delivery_slots: string[]; qr_path: string | null
   discount_tiers: DiscountTier[]; promos: Promo[]; delivery: DeliverySettings
-  full_days: string[] // delivery dates marked full (ASAP can never be full)
+  full_days: string[] // delivery dates marked full by the owner
+  day_caps: Record<string, number> // max durian boxes per delivery date (none = unlimited)
 }
 const DEFAULT_DELIVERY: DeliverySettings = { anchor: 'AEON Cheras Selatan, Jalan Cheras Perdana, 43200 Balakong, Selangor', bands: [{ upto: 10, fee: 10 }, { upto: 20, fee: 15 }, { upto: 30, fee: 20 }] }
 
@@ -74,9 +77,18 @@ export async function getSettings(): Promise<ShopSettings> {
       ? { anchor: String(m.delivery.anchor), bands: m.delivery.bands.map((b: any) => ({ upto: Number(b.upto), fee: Number(b.fee) })).filter((b: { upto: number; fee: number }) => b.upto > 0 && b.fee >= 0) }
       : DEFAULT_DELIVERY,
     full_days: cleanFull(m.full_days, myToday()),
+    day_caps: cleanCaps(m.day_caps),
   }
 }
 export const getShopConfig = getSettings
+
+function cleanCaps(v: unknown): Record<string, number> {
+  const out: Record<string, number> = {}
+  if (v && typeof v === 'object' && !Array.isArray(v))
+    for (const [k, n] of Object.entries(v as Record<string, unknown>))
+      if (/^\d{4}-\d{2}-\d{2}$/.test(k) && Number.isFinite(Number(n)) && Number(n) >= 0) out[k] = Math.floor(Number(n))
+  return out
+}
 
 export async function setSetting(key: string, value: unknown) {
   const { error } = await supabase.from('shop_settings').upsert({ key, value }, { onConflict: 'key' })
@@ -144,10 +156,26 @@ export async function placeOrder(input: PlaceInput): Promise<PlaceResult> {
     if (fee === null) return { ok: false, error: `Sorry — that address is outside our delivery area (up to ${maxKm(settings.delivery.bands)} km).` }
     delivery = { fee, km: q.km }
   }
-  // Delivery date: ASAP or one of the next 7 days, and not a day marked full.
+  // Delivery date: ASAP or one of the next 7 days, not a day marked full, and with
+  // enough boxes left. ASAP takes the nearest day that still has room.
   const when = String(input.delivery || '').trim().toLowerCase()
-  if (when !== ASAP && !deliveryWindow(myToday()).includes(when)) return { ok: false, error: 'Please choose a delivery date.' }
+  const today = myToday()
+  if (when !== ASAP && !deliveryWindow(today).includes(when)) return { ok: false, error: 'Please choose a delivery date.' }
   if (settings.full_days.includes(when)) return { ok: false, error: 'day_full' }
+  const boxes = boxesOf(lines)
+  const booked = await bookedByDay()
+  let day: string
+  if (when === ASAP) {
+    const d = nearestDay(settings, booked, boxes, today)
+    if (!d) return { ok: false, error: boxes > 1 ? `Sorry — we don't have ${boxes} boxes free on any one day this week. Try fewer boxes, or WhatsApp us for a big order.` : 'Sorry — we’re fully booked this week. Please check back soon!' }
+    day = d
+  } else {
+    const r = roomFor(when, settings.day_caps, booked)
+    if (r.left === 0) return { ok: false, error: 'day_full' }
+    if (r.left !== null && boxes > r.left) return { ok: false, error: `Only ${r.left} box${r.left === 1 ? '' : 'es'} left on ${dayLabel(when)} — please pick another day, choose ASAP, or take fewer boxes.` }
+    day = when
+  }
+  const deliveryLabel = when === ASAP ? `${day} (${dayLabel(day)}) · ASAP` : deliveryText(day, today)
   const promo = findPromo(input.promo, settings.promos)
   if (input.promo?.trim() && !promo) {
     return { ok: false, error: 'That promo code isn’t valid.' }
@@ -162,7 +190,7 @@ export async function placeOrder(input: PlaceInput): Promise<PlaceResult> {
       p_order: {
         code, token, name, phone, total,
         address: input.address.trim().slice(0, 300),
-        delivery: deliveryText(when, myToday()),
+        delivery: deliveryLabel,
         note: input.note.trim().slice(0, 300),
         pricing,
       },
@@ -177,6 +205,22 @@ export async function placeOrder(input: PlaceInput): Promise<PlaceResult> {
       const prod = products.find(p => p.id === data?.product)?.name
       return { ok: false, error: data?.error || 'Something went wrong.', product: prod }
     }
+    // Two orders at the same moment could both squeeze into the last boxes: re-count,
+    // and if the day went over its limit, undo this one.
+    const cap = settings.day_caps[day]
+    let dayNote = ''
+    if (typeof cap === 'number' && boxes > 0) {
+      const now = (await bookedByDay()).get(day) ?? 0
+      if (now > cap) {
+        const { data: mine } = await supabase.from('shop_orders').select('id').eq('code', code).maybeSingle()
+        if (mine) await supabase.rpc('shop_release_order', { p_id: mine.id, p_status: 'cancelled' })
+        return { ok: false, error: when === ASAP ? 'Sorry — the last boxes just went. Please try again.' : 'day_full' }
+      }
+      const left = cap - now
+      dayNote = left <= 0
+        ? `🔴 <b>${dayLabel(day)} is now SOLD OUT</b> (${now}/${cap} boxes). It's crossed out on the order page — ASAP orders now go to the next free day.`
+        : left <= 2 ? `⚠️ Only <b>${left}</b> box${left === 1 ? '' : 'es'} left on ${dayLabel(day)}.` : ''
+    }
     // 🟢 Apple's autopilot: the page already shows sold out at 0 — tell the owner.
     const ids = [...new Set(lines.map(l => l.id))]
     const { data: after } = await supabase.from('shop_products').select('name,stock,in_stock').in('id', ids)
@@ -188,8 +232,9 @@ export async function placeOrder(input: PlaceInput): Promise<PlaceResult> {
       lines.map(l => `• ${l.qty}× ${esc(l.variant || l.name)} — ${rm(l.line_total)}`).join('\n') +
       pricingRows(pricing).map(r => `\n${esc(r.label)}: ${r.amount < 0 ? '−' : ''}${rm(Math.abs(r.amount))}`).join('') +
       (pricing.delivery_fee === null ? '\n🚚 Delivery fee: to confirm' : '') +
-      `\n<b>Total ${rm(total)}</b>\n🚚 ${esc(input.delivery || '—')}\n⏳ Waiting for their payment receipt.` + stockNote,
+      `\n<b>Total ${rm(total)}</b>\n🚚 ${esc(deliveryLabel)}\n⏳ Waiting for their payment receipt.` + stockNote,
     ).catch(() => {})
+    if (dayNote) notifyOwner(dayNote).catch(() => {})
     return { ok: true, code, token, total, pricing }
   }
   return { ok: false, error: 'Something went wrong — please try again.' }
@@ -401,6 +446,8 @@ export async function rejectOrder(orderId: number, by: string): Promise<Order | 
   if (!o || ['rejected', 'cancelled', 'delivered'].includes(o.status)) return null
   if (o.cash_in_id) await supabase.from('records').update({ status: 'archived' }).eq('id', o.cash_in_id)
   await supabase.rpc('shop_release_order', { p_id: orderId, p_status: 'rejected' })
+  const note = await reopenNote(o.delivery, boxesOf(Array.isArray(o.items) ? o.items : []), await getSettings())
+  if (note) notifyOwner(note).catch(() => {})
   await supabase.from('shop_orders').update({ decided_by: by, cash_in_id: null, paid_at: null }).eq('id', orderId)
   await supabase.from('activity_log').insert({
     username: 'system', action: 'shop.rejected', summary: `Order ${o.code} — payment not received (${by})`, detail: { order: o.code, by },
