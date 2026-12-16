@@ -503,7 +503,7 @@ function DatePicker({ today, full, value, onPick }: { today: string; full: strin
       <legend>When would you like your durian?</legend>
       <p className="shop-dates-note">
         🌳 We’re a small private orchard, so what’s ready changes every day — a little like luck!
-        {waiting && <><b>Deliveries start {from}.</b> </>}
+        {waiting && <>{' '}<b>Deliveries start {from}.</b> </>}
         Pick <b>ASAP</b> and you’ll get your durian within {waiting ? `${ASAP_DAYS} days from ${from}` : `the next ${ASAP_DAYS} days`} (if we can’t make it in {ASAP_DAYS} days, we’ll tell you).
         Don’t worry — it’s always harvested fresh that day.
       </p>
