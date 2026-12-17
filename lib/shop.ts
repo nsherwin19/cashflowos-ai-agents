@@ -133,7 +133,7 @@ export type PlaceResult =
   | { ok: true; code: string; token: string; total: number; pricing: Pricing }
   | { ok: false; error: string; product?: string }
 
-export async function placeOrder(input: PlaceInput): Promise<PlaceResult> {
+export async function placeOrder(input: PlaceInput, tries = 0): Promise<PlaceResult> {
   const name = input.name.trim().slice(0, 80)
   const phone = input.phone.replace(/[^\d+]/g, '').slice(0, 16)
   if (name.length < 2) return { ok: false, error: 'Please enter your name.' }
@@ -212,17 +212,20 @@ export async function placeOrder(input: PlaceInput): Promise<PlaceResult> {
       const prod = products.find(p => p.id === data?.product)?.name
       return { ok: false, error: data?.error || 'Something went wrong.', product: prod }
     }
-    // Two orders at the same moment could both squeeze into the last boxes: re-count,
-    // and if the day went over its limit, undo this one.
+    // Many orders at the same moment could all squeeze into the last boxes. Re-count
+    // only the orders placed up to this one: the earliest keep their boxes; if this one
+    // tipped the day over its limit, undo it (stock back, row removed). An ASAP order
+    // then tries the next day with room.
     let dayNote = ''
     if (settings.day_caps[day]) {
-      const now = await bookedByDay()
-      if (overbooked(day, settings, now)) {
-        const { data: mine } = await supabase.from('shop_orders').select('id').eq('code', code).maybeSingle()
-        if (mine) await supabase.rpc('shop_release_order', { p_id: mine.id, p_status: 'cancelled' })
+      const id = Number(data.id)
+      if (overbooked(day, settings, await bookedByDay(id))) {
+        await supabase.rpc('shop_release_order', { p_id: id, p_status: 'cancelled' })
+        await supabase.from('shop_orders').delete().eq('id', id)
+        if (when === ASAP && tries < 3) return placeOrder(input, tries + 1)
         return { ok: false, error: when === ASAP ? 'Sorry — the last boxes just went. Please try again.' : 'day_full' }
       }
-      dayNote = afterOrderNote(day, need, settings, now)
+      dayNote = afterOrderNote(day, need, settings, await bookedByDay())
     }
     // 🟢 Apple's autopilot: the page already shows sold out at 0 — tell the owner.
     const ids = [...new Set(lines.map(l => l.id))]

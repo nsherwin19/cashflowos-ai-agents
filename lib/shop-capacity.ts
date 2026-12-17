@@ -15,8 +15,12 @@ const orderDate = (s: string | null | undefined) => String(s || '').match(/^(\d{
 export type Caps = Record<string, Record<string, number>>
 export type PoolRoom = { cap: number; booked: number; left: number }
 
-export async function bookedByDay(): Promise<Map<string, Need>> {
-  const { data } = await supabase.from('shop_orders').select('delivery,items').not('status', 'in', '(rejected,cancelled)')
+// upTo: count only orders placed up to that order id — so when many people order at
+// once, the earliest ones keep their boxes and only the latecomers miss out.
+export async function bookedByDay(upTo?: number): Promise<Map<string, Need>> {
+  let q = supabase.from('shop_orders').select('delivery,items').not('status', 'in', '(rejected,cancelled)')
+  if (upTo) q = q.lte('id', upTo)
+  const { data } = await q
   const m = new Map<string, Need>()
   for (const o of data ?? []) {
     const d = orderDate(o.delivery)
