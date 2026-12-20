@@ -46,6 +46,7 @@ export type BriefData = {
   approvals: Approval[]
   yesterday: { total: number; count: number }
   areaOf: Record<number, string>
+  subs: { yesterday: number; total: number; waiting: number }   // "notify me" sign-ups
 }
 
 export const esc = (s: unknown) =>
@@ -58,11 +59,11 @@ const baseName = (t: string) => String(t || '').split(' (')[0].trim()
 // ---------- data ----------
 export async function loadBriefData(now = Date.now()): Promise<BriefData> {
   const today = mytToday(now)
-  const empty: BriefData = { today, season: false, deliveries: [], batches: [], checks: [], unpaid: [], leads: [], newLeads: 0, suggestions: [], approvals: [], yesterday: { total: 0, count: 0 }, areaOf: {} }
+  const empty: BriefData = { today, season: false, deliveries: [], batches: [], checks: [], unpaid: [], leads: [], newLeads: 0, suggestions: [], approvals: [], yesterday: { total: 0, count: 0 }, areaOf: {}, subs: { yesterday: 0, total: 0, waiting: 0 } }
   if (!supabaseConfigured) return empty
 
   const since60 = new Date(now - 60 * 24 * HOUR).toISOString()
-  const [rows, ordersRes, recentShopRes, apprRes, suggestedRes, openRes] = await Promise.all([
+  const [rows, ordersRes, recentShopRes, apprRes, suggestedRes, openRes, subsRes] = await Promise.all([
     getRecords(),
     supabase.from('shop_orders')
       .select('id,code,created_at,name,phone,address,delivery,items,total,status,customer_id,ai_check')
@@ -75,6 +76,7 @@ export async function loadBriefData(now = Date.now()): Promise<BriefData> {
     supabase.from('brief_suggestions').select('customer_key')
       .gte('suggested_on', addDays(today, -7)).lt('suggested_on', today),
     supabase.from('shop_settings').select('value').eq('key', 'orders_open').maybeSingle(),
+    supabase.from('shop_notify').select('created_at,notified_at').limit(10000),
   ])
   const season = (openRes.data as any)?.value === true
   if (ordersRes.error) console.warn('[CFO] brief: shop_orders read failed:', ordersRes.error.message)
@@ -123,7 +125,15 @@ export async function loadBriefData(now = Date.now()): Promise<BriefData> {
   let route: RoutePlan | null = null
   if (batches[0]?.date) route = await routeFor(batches[0].date).catch(() => null)
 
+  // 📝 Subscription list (off-season "notify me" page) — yesterday = Malaysia day.
+  const subRows = (subsRes.data ?? []) as { created_at: string; notified_at: string | null }[]
+  const subY = subRows.filter(r => mytToday(Date.parse(r.created_at)) === yday)
+  const subs = {
+    yesterday: subY.length, total: subRows.length, waiting: subRows.filter(r => !r.notified_at).length,
+  }
+
   return {
+    subs,
     today, season, deliveries, batches, route, checks, unpaid, leads, newLeads, suggestions,
     approvals: (apprRes.data ?? []) as Approval[],
     yesterday: { total: ySales.reduce((s, r) => s + Number(r.amount || 0), 0), count: ySales.length },
@@ -323,9 +333,20 @@ export function renderBrief(
     sections.push(t)
   }
 
+  // ④ 📝 Subscription list — always shown (people waiting to hear when orders open).
+  const jobsClear = sections.length === 0
+  {
+    const s = d.subs
+    sections.push(
+      `📝 <b>Subscription list</b>\n` +
+      `• New sign-ups yesterday: <b>${s.yesterday}</b>\n` +
+      `• To date: <b>${s.total}</b>${s.waiting !== s.total ? ` (${s.waiting} still waiting to be told orders are open)` : ''}`,
+    )
+  }
+
   const hello = `☀️ <b>Good morning${opts.name ? `, ${esc(opts.name)}` : ''}</b> · ${dayLabel(d.today)}${d.season ? ' · 🌱 in season' : ''}`
   const head = (opts.test ? '🧪 <b>TEST</b> — not the real 9am send\n' : '') + hello
-  const body = sections.length ? sections.join('\n\n') : `✅ <b>All jobs clear.</b> No new orders, payments or leads waiting.`
+  const body = (jobsClear ? `✅ <b>All jobs clear.</b> No new orders, payments or leads waiting.\n\n` : '') + sections.join('\n\n')
   let text = `${head}\n\n${body}`
   if (text.length > 4000) {
     // Way too long (shouldn't happen with the list caps): drop the formatting so a
@@ -348,6 +369,7 @@ export async function jarvisNarrative(d: BriefData): Promise<string | null> {
     past_buyers_to_message: d.suggestions.map(s => ({ name: s.name, bought_around_this_time_last_year: s.bought, month: s.when })),
     approvals: d.approvals.length,
     yesterday_sales: d.yesterday,
+    notify_signups: { yesterday: d.subs.yesterday, to_date: d.subs.total },
   }
   const system =
     `You are Apple, the warm boss of all the AI agents at Yuan, who sells durian, passionfruit, honey and festive boxes to friends ` +
