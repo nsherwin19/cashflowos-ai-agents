@@ -52,7 +52,7 @@ export const SHOP_TOOLS = [
   {
     name: 'shop_delivery_days',
     description:
-      'See or change which DELIVERY DAYS are full on the online order page. Customers choose "ASAP - just feed me" (within 3 days) or one of the next 7 days; ' +
+      'See or change which DELIVERY DAYS are full on the online order page. Customers choose "ASAP - just feed me" (within 3 days) or one of the next 14 days; ' +
       'a full day is crossed out with a sold-out durian sticker and nobody can pick it. Use for "Saturday is full", "no more deliveries on the 20th", ' +
       '"tomorrow fully booked", "open Sunday again", "which days are full?". ASAP cannot be marked full itself — it takes the nearest day with room. ' +
       'Each day can also have BOX LIMITS in two stock pools: "royale" = Royale and Taster share it (1 Royale = 1 box, 1 Taster = ½ box, so 3 boxes = 3 Royale or 6 Taster), ' +
@@ -60,7 +60,7 @@ export const SHOP_TOOLS = [
       'Set limits with caps, e.g. {"2026-12-29": {"royale": 3, "blackthorn": 5}} (a day\'s pools are replaced as given; null removes that day\'s limits). ' +
       'Use for "29 Dec only 3 Royale", "how many boxes left on Saturday?", "add 2 Black Thorn to the 30th" (read first, then set the new total). ' +
       'Dates are YYYY-MM-DD in Malaysia time. If unsure which date the owner means, first call with no arguments: ' +
-      'it returns today and the next 7 days with their weekday names, limits, booked and left.',
+      'it returns today and the next 14 days with their weekday names, limits, booked and left.',
     input_schema: {
       type: 'object' as const,
       properties: {
@@ -252,7 +252,7 @@ export async function runShopTool(name: string, input: any): Promise<string> {
       return JSON.stringify({
         status: changed ? 'updated' : 'ok', today: `${today} (${dayLabel(today)})`,
         asap: 'goes to the nearest day with boxes left',
-        next_7_days: win.map(d => {
+        next_14_days: win.map(d => {
           const r = roomFor(d, settings.day_caps, booked)
           const pools = Object.entries(r)
           const status = full.includes(d) ? 'FULL (marked)' : pools.length && pools.every(([, x]) => x.left <= 0) ? 'SOLD OUT' : 'open'
