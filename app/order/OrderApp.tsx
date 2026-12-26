@@ -3,7 +3,7 @@ import { useEffect, useMemo, useRef, useState } from 'react'
 import { createPortal } from 'react-dom'
 import { nextOffer, priceOrder, pricingRows, type DeliveryBand, type DeliveryOffer, type DiscountTier, type Pricing } from '@/lib/shop-pricing'
 import { fits, needOf } from '@/lib/shop-boxes'
-import { ASAP, ASAP_DAYS, ASAP_LABEL, beforeSeason, dayLabel, deliveryWindow, firstDay } from '@/lib/shop-dates'
+import { ASAP, ASAP_DAYS, ASAP_LABEL, ASAP_SEARCH_DAYS, beforeSeason, dayLabel, deliveryWindow, firstDay } from '@/lib/shop-dates'
 
 // The public order page: 1) pick fruit  2) your details  3) pay by QR + upload receipt.
 // Stock refreshes every few seconds, so sold-out items lock out live.
@@ -510,12 +510,12 @@ function PromoBox({ applied, onApply }: { applied: { code: string; pct: number }
   )
 }
 
-// When to deliver: ASAP (within 3 days) or one of the next 7 days. Full days are
+// When to deliver: ASAP (within 3 days) or one of the next 14 days. Full days are
 // crossed out with a sleepy durian sticker and can't be picked.
 function DatePicker({ today, full, left, need, value, onPick }: { today: string; full: string[]; left: Record<string, Record<string, number>>; need: Record<string, number>; value: string; onPick: (d: string) => void }) {
   const days = deliveryWindow(today)
   const noRoom = (d: string) => full.includes(d) || !fits(need, left[d])
-  const asapOk = days.some(d => !noRoom(d))
+  const asapOk = days.slice(0, ASAP_SEARCH_DAYS).some(d => !noRoom(d))
   const waiting = beforeSeason(today)
   const from = dayLabel(firstDay(today))
   return (

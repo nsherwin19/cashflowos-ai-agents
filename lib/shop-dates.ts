@@ -1,9 +1,11 @@
 // Delivery dates for the order page — shared by the page, the server and Apple.
-// Customers pick ASAP (within 3 days) or one of the next 7 days (Malaysia time).
+// Customers pick ASAP (within 3 days) or one of the next 14 days (Malaysia time).
 // Days the owner marks full (via Apple or the Orders tab) show a sold-out sticker.
 
 export const ASAP = 'asap'
-export const DAYS_AHEAD = 7
+export const DAYS_AHEAD = 14
+// ASAP only looks this far ahead for the nearest day with room (it promises ~3 days).
+export const ASAP_SEARCH_DAYS = 7
 export const ASAP_DAYS = 3
 // ASAP is ALWAYS available — it can never be marked full.
 export const ASAP_LABEL = 'ASAP - just feed me ❤️🔥'
@@ -22,7 +24,7 @@ export function plusDays(iso: string, n: number): string {
 }
 
 // First day of deliveries this season. Before it, customers can only pick
-// this day onwards; from then on it's the usual tomorrow … 7 days.
+// this day onwards; from then on it's the usual tomorrow … 14 days.
 export const SEASON_START = '2026-12-29'
 
 // The earliest day a customer can get a delivery: tomorrow, but never before SEASON_START.
@@ -34,7 +36,7 @@ export function firstDay(today: string): string {
 // True while we're still waiting for the season's first delivery day.
 export const beforeSeason = (today: string) => firstDay(today) > plusDays(today, 1)
 
-// The dates a customer can choose: 7 days starting from firstDay().
+// The dates a customer can choose: 14 days starting from firstDay().
 export function deliveryWindow(today: string, n = DAYS_AHEAD): string[] {
   const start = firstDay(today)
   return Array.from({ length: n }, (_, i) => plusDays(start, i))

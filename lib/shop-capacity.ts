@@ -1,7 +1,7 @@
 import 'server-only'
 import { supabase } from './supabase'
 import { POOLS, boxes, fits, needOf, type Need } from './shop-boxes'
-import { dayLabel, deliveryWindow, myToday } from './shop-dates'
+import { ASAP_SEARCH_DAYS, dayLabel, deliveryWindow, myToday } from './shop-dates'
 import type { ShopSettings } from './shop'
 
 // Daily stock per delivery date, in pools (see shop-boxes). 'day_caps' in
@@ -68,7 +68,7 @@ export function dayFits(date: string, need: Need, settings: ShopSettings, booked
 
 // Nearest day in the window with room for the whole order (ASAP orders).
 export function nearestDay(settings: ShopSettings, booked: Map<string, Need>, need: Need, today = myToday()): string | null {
-  return deliveryWindow(today).find(d => dayFits(d, need, settings, booked)) ?? null
+  return deliveryWindow(today, ASAP_SEARCH_DAYS).find(d => dayFits(d, need, settings, booked)) ?? null
 }
 
 // What's short on a day for this order, e.g. "only 1½ boxes of Royale / Taster".
