@@ -5,7 +5,8 @@ import { supabase, supabaseConfigured } from './supabase'
 import { getRecords, rm, type Rec } from './records'
 import { isLive, dateOf } from './lines'
 import { sendHtml, type InlineKeyboard } from './telegram'
-import { routeFor, routeText, type RoutePlan } from './delivery-plan'
+import { routeButtons, routeFor, routeText, type RoutePlan } from './delivery-plan'
+import { missingInfo, type ManualInfo } from './order-info'
 import { mytToday, addDays, waLink, localDigits, OPEN_LEAD, leadButtons } from './leads'
 
 // ============================================================
@@ -24,6 +25,7 @@ export type BriefOrder = {
   id: number; code: string; created_at: string; name: string; phone: string
   address: string | null; delivery: string | null; items: OrderItem[]; total: number
   status: string; customer_id: number | null; ai_check: { verdict?: string; reasons?: string[]; amount?: number; date?: string; bank?: string } | null
+  manual: ManualInfo | null
 }
 export type BriefLead = { id: number; who: string; title: string; phone: string | null; follow_up: string | null }
 export type Suggestion = { key: string; name: string; phone: string; bought: string; when: string }
@@ -66,7 +68,7 @@ export async function loadBriefData(now = Date.now()): Promise<BriefData> {
   const [rows, ordersRes, recentShopRes, apprRes, suggestedRes, openRes, subsRes] = await Promise.all([
     getRecords(),
     supabase.from('shop_orders')
-      .select('id,code,created_at,name,phone,address,delivery,items,total,status,customer_id,ai_check')
+      .select('id,code,created_at,name,phone,address,delivery,items,total,status,customer_id,ai_check,manual')
       .in('status', ['awaiting_payment', 'checking', 'needs_review', 'paid'])
       .gte('created_at', since60)
       .order('created_at', { ascending: true }),
@@ -290,7 +292,8 @@ export function renderBrief(
   if (d.unpaid.length) {
     const sum = d.unpaid.reduce((s, o) => s + o.total, 0)
     pay.push(`<i>Not paid yet (${d.unpaid.length}${owner ? ` · ${rm(sum)}` : ''})</i>\n` + list(d.unpaid, 8, o =>
-      `• ${esc(o.code)} <b>${esc(o.name)}</b> — ${esc(items(o))}${owner ? ` · ${rm(o.total)}` : ''} · ordered ${ago(o.created_at, now)}${wa(o.phone)}`))
+      `• ${esc(o.code)} <b>${esc(o.name)}</b> — ${esc(items(o))}${owner ? ` · ${rm(o.total)}` : ''} · ordered ${ago(o.created_at, now)}${wa(o.phone)}` +
+      (missingInfo(o).length ? `\n   ❓ still need: ${missingInfo(o).join(', ')} — just reply to me with it` : '')))
   }
   // 🏦 Payments waiting for the owner: receipts are NEVER booked automatically.
   //    Owner checks the bank, then taps ✅ (books it + plans delivery) or ❌.
@@ -328,7 +331,7 @@ export function renderBrief(
     if (later.length) t += `\n<i>Later:</i> ` + later.map(b => `${esc(b.label)} — ${b.orders.length} order${b.orders.length === 1 ? '' : 's'}`).join(' · ')
     if (d.route) {
       t += `\n\n${routeText(d.route)}`
-      if (d.route.link) keyboard.push([{ text: `🗺 ${d.route.label} route in Google Maps`, url: d.route.link } as any])
+      keyboard.push(...(routeButtons(d.route) as any[]))
     }
     sections.push(t)
   }

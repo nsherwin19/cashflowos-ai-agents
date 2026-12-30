@@ -4,7 +4,7 @@ import { dayLabel, deliveryWindow } from '@/lib/shop-dates'
 import { useRouter } from 'next/navigation'
 import { cancelOrder, markDelivered, markNotReceived, markPaid, markSignupsNotified, removeSignup, saveProduct, saveShopSettings } from './actions'
 
-export function OrderActions({ id, status }: { id: number; status: string }) {
+export function OrderActions({ id, status, canPay = true }: { id: number; status: string; canPay?: boolean }) {
   const [pending, start] = useTransition()
   const [msg, setMsg] = useState('')
   const router = useRouter()
@@ -20,7 +20,7 @@ export function OrderActions({ id, status }: { id: number; status: string }) {
   if (closed) return null
   return (
     <footer className="ord-actions">
-      {status !== 'paid' && <button className="btn sm" disabled={pending} onClick={run(markPaid)}>✅ Payment received</button>}
+      {status !== 'paid' && canPay && <button className="btn sm" disabled={pending} onClick={run(markPaid)}>✅ Payment received</button>}
       {status !== 'awaiting_payment' && status !== 'paid' && <button className="btn sm ghost" disabled={pending} onClick={run(markNotReceived, 'Mark as NOT received? The stock goes back on the shop.')}>❌ Not received</button>}
       {status === 'paid' && <button className="btn sm" disabled={pending} onClick={run(markDelivered)}>🚚 Delivered</button>}
       {status === 'paid' && <button className="btn sm ghost" disabled={pending} onClick={run(markNotReceived, 'Payment turned out NOT received? This takes it out of Cash In and puts the stock back.')}>❌ Not received</button>}

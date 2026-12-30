@@ -20,8 +20,8 @@ import { BOT_TOOLS, runBotTool } from '@/lib/bot-tools'
 import { BOT_ACTION_TOOLS, ACTION_TOOL_NAMES, runBotAction } from '@/lib/bot-actions'
 import { SCHEDULED } from '@/agents/registry'
 import { agentName, jarvisIdentity, jarvisName } from '@/jarvis/config'
-import { planOrderDate, routeFor, routeText } from '@/lib/delivery-plan'
-import { dayLabel } from '@/lib/shop-dates'
+import { planOrderDate, routeButtons, routeFor, routeText } from '@/lib/delivery-plan'
+import { dayLabel, myToday, plusDays } from '@/lib/shop-dates'
 import { logRun } from '@/lib/runs'
 import { draftLead, createLead, leadButtons, applyLeadButton } from '@/lib/leads'
 
@@ -188,12 +188,12 @@ async function handleCallback(cb: any): Promise<Response> {
             const route = await routeFor(date)
             if (route) {
               plan += `\n\n${routeText(route, orderId)}`
-              if (route.link) routeBtn = [{ text: `🗺 Open ${dayLabel(date)} route in Google Maps`, url: route.link }]
+              routeBtn = routeButtons(route)
             }
           } else plan = `\n🚚 No delivery date on this order yet — WhatsApp them to fix a day.`
         } catch (e) { console.error('[CFO] delivery plan:', e) }
         await sendWithButtons(chatId, `✅ <b>${esc(o.code)}</b> booked as paid — added to Cash In.${plan}\n\nTap below to tell ${esc(o.name)} on WhatsApp — the message is ready, just hit send.`,
-          [[{ text: '💬 Tell them it’s paid (WhatsApp)', url: waLink(o.phone, paidMessage(o.name)) } as any], ...(routeBtn.length ? [routeBtn] : [])])
+          [...(o.phone ? [[{ text: '💬 Tell them it’s paid (WhatsApp)', url: waLink(o.phone, paidMessage(o.name)) } as any]] : []), ...routeBtn])
       }
     } else {
       const done = await rejectOrder(orderId, `telegram:${fromId}`)
@@ -506,6 +506,7 @@ async function runAgentNow(
 // frustrated / out-of-scope / failed-twice ⇒ we log an 'escalated' run and hand
 // off, instead of inventing an answer.
 // ============================================================
+const ORDER_TOOLS = new Set(['save_manual_order', 'move_order'])
 async function answerWithTools(chatId: number, text: string, apiKey: string): Promise<string> {
   // Archived rows (e.g. a customer removed with /undo) are hidden from every bot tool.
   const rows = (await getRecords()).filter(r => (r.status || '') !== 'archived')
@@ -522,7 +523,7 @@ async function answerWithTools(chatId: number, text: string, apiKey: string): Pr
     `<b>,<i>,<code> only.\n` +
     `GROUNDING: always base money/pipeline answers on a tool result — never guess a number.\n` +
     `CUSTOMERS: when the owner sends a customer's name with a phone number and/or delivery address ` +
-    `(a new order, a forwarded message, "save customer…", "X moved to…"), call save_customer — it ` +
+    `(a forwarded contact, "save customer…", "X has a new address"), call save_customer — it ` +
     `adds them or updates the existing entry in the master list. Call it even when only ONE detail is ` +
     `given (just a new phone, or just an address) — never ask for the missing fields first; the tool ` +
     `finds the existing customer and tells you if it needs a choice. To look up a saved address or phone, ` +
@@ -546,6 +547,13 @@ async function answerWithTools(chatId: number, text: string, apiKey: string): Pr
     `the dates for weekday names. ` +
     `Use shop_stock to check, shop_orders for "any orders?". For the "notify me" sign-ups from the off-season page use shop_notify_list ` +
     `("how many signed up?" = count; "blast the notify list" / "tell everyone we\'re open" = blast, which only sends YOU the list and WhatsApp buttons).\n` +
+    `TODAY is ${dayLabel(myToday())}, ${myToday()} (Malaysia). Next days: ${Array.from({ length: 14 }, (_, i) => plusDays(myToday(), i + 1)).map(d => `${dayLabel(d)} = ${d}`).join(', ')}.\n` +
+    `MANUAL ORDERS: when the owner tells you about an order that did not come through the shop ("manual order", "add an order", ` +
+    `"Mei Ling wants 2 Royale on Saturday", or a forwarded customer order) call save_manual_order — NOT add_lead, log_cash_in, add_task or save_customer. ` +
+    `Call it straight away with whatever was given, even if parts are missing; never ask first and never guess or fill in a missing part. The tool saves it and asks for the rest. ` +
+    `When the next message only answers what was missing ("paid", "deliver Sunday", an address), call save_manual_order again with that order's code and just the new details. ` +
+    `MOVING ORDERS: "move Mei Ling to Saturday", "change YUAN-AB12C to 3 Jan" → call move_order (works for online and manual orders). ` +
+    `Use anyway=true only if the owner says to go ahead although the day is full.\n` +
     `QUOTES & INVOICES: for a quotation or invoice ("quote 20 Taster for ABC", "invoice Mei Ling 5 Royale") call draft_quote — pass the customer name as said; it finds existing customers' phone + address itself (if it returns candidates, ask which). ` +
     `When the owner wants changes to a draft (or just tapped ✏️ Amend) call amend_quote with the code and ONLY the changes; ` +
     `when a customer confirms an approved quote call quote_to_invoice. Menu prices and the standard order discounts only — ` +
@@ -560,6 +568,7 @@ async function answerWithTools(chatId: number, text: string, apiKey: string): Pr
   const messages: Anthropic.MessageParam[] = [{ role: 'user', content: text }]
   const realUndoIds = new Set<string>()
   const shopChanges: string[] = [] // what shop tools really changed in THIS message
+  const orderReplies: string[] = [] // exact wording from the order tools — always what was really saved
   let shopLooked = false            // a read-only shop tool ran (a stock list is not a claim)
   let answer = 'Sorry, I hit a snag. Check your ANTHROPIC_API_KEY has credit, then try again.'
 
@@ -608,13 +617,16 @@ async function answerWithTools(chatId: number, text: string, apiKey: string): Pr
       const toolResults: Anthropic.ToolResultBlockParam[] = await Promise.all(
         toolUses.map(async t => {
           const out = SHOP_TOOL_NAMES.has(t.name)
-            ? await runShopTool(t.name, t.input)
+            ? await runShopTool(t.name, t.input, `telegram:${chatId}`)
             : ACTION_TOOL_NAMES.has(t.name)
             ? await runBotAction(t.name, t.input, { chatId, thresholdRM: threshold(), rows })
             : runBotTool(t.name, t.input, rows)
           console.log(`[CFO] tool ${t.name} ${JSON.stringify(t.input)} → ${out.slice(0, 300)}`)
           for (const mm of out.matchAll(/\/undo-(\d+)/g)) realUndoIds.add(mm[1])
           if (t.name === 'shop_stock' || t.name === 'shop_orders' || t.name === 'shop_notify_list' || (t.name === 'shop_delivery_days' && !(t.input as any)?.full?.length && !(t.input as any)?.open?.length)) shopLooked = true
+          if (t.name === 'save_manual_order' || t.name === 'move_order') {
+            try { const r = JSON.parse(out); if (r.reply) orderReplies.push(r.reply) } catch {}
+          }
           if (t.name === 'shop_delivery_days') {
             try {
               const r = JSON.parse(out)
@@ -638,9 +650,17 @@ async function answerWithTools(chatId: number, text: string, apiKey: string): Pr
         }),
       )
       messages.push({ role: 'user', content: toolResults })
+      // Order tools write their own reply (what was saved, what is still missing).
+      if (orderReplies.length && toolUses.every(t => ORDER_TOOLS.has(t.name))) break
     }
   } catch (e) {
     console.error('[CFO] Jarvis tool loop error:', e)
+  }
+  if (orderReplies.length) return [...orderReplies, ...shopChanges.map(c => `✅ ${c}`)].join('\n\n')
+  // Nothing was saved, but the reply says an order was → never let that through.
+  if (/\border\b[^.?!\n]{0,60}\b(is |was |has been )?(saved|added|recorded|logged|updated|moved|rescheduled)\b/i.test(answer) && !shopLooked && !realUndoIds.size && !shopChanges.length) {
+    console.warn('[CFO] reply claimed an order change but no order tool ran — replacing it')
+    return '⚠️ I didn’t save any order for that message. Please send it again, e.g. “Manual order: Mei Ling, 2 Royale, 12 Jalan Bunga Cheras, paid, deliver Saturday”.'
   }
   // Guard against a made-up confirmation: an /undo id the reply quotes must have come
   // from an action tool that actually ran in THIS message. Otherwise nothing was saved.

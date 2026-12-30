@@ -1,109 +1,90 @@
-// The Orders tab: online orders from the public /order page, their payment
-// receipts, the live stock list, and shop settings (QR, open/closed).
+// The Orders tab: every order (online or told to Apple) by delivery date, the live stock list, and shop settings (QR, open/closed).
 import { supabase } from '@/lib/supabase'
-import { getProducts, getSettings, signedUrl, soldOut, STATUS_LABEL, waLink, paidMessage, type Order } from '@/lib/shop'
+import { getProducts, getSettings, signedUrls, soldOut, STATUS_LABEL, waLink, paidMessage, type Order } from '@/lib/shop'
 import { rm } from '@/lib/records'
 import { pricingRows } from '@/lib/shop-pricing'
 import { mapsReady } from '@/lib/shop-maps'
 import Stat from '@/app/_components/Stat'
 import { myToday } from '@/lib/shop-dates'
-import { OrderActions, StockRow, ShopSettingsForm, CopyLink, NotifyList } from './OrdersClient'
+import { OrdersBoard, type Col, type Row } from './OrdersBoard'
+import { bookedByDay, suggestDays } from '@/lib/shop-capacity'
+import { missingInfo, OPEN_STATUSES, orderDate, unitKg } from '@/lib/order-info'
+import { StockRow, ShopSettingsForm, CopyLink, NotifyList } from './OrdersClient'
 import { listSignups, openMessage, signupWaLink } from '@/lib/shop-notify'
 
 export const dynamic = 'force-dynamic'
 
-const FILTERS = [
-  { key: 'todo', label: 'To do', statuses: ['needs_review', 'checking', 'awaiting_payment', 'paid'] },
-  { key: 'paid', label: 'Paid, to deliver', statuses: ['paid'] },
-  { key: 'review', label: 'Needs your check', statuses: ['needs_review', 'checking'] },
-  { key: 'waiting', label: 'Waiting payment', statuses: ['awaiting_payment'] },
-  { key: 'all', label: 'All', statuses: [] as string[] },
-]
+const PAY_LABEL: Record<string, string> = { awaiting_payment: 'Unpaid', checking: 'To confirm', needs_review: 'To confirm', paid: 'Paid', delivered: 'Delivered' }
+const SHORT: Record<string, string> = { royale: 'Royale', taster: 'Taster', blackthorn: 'Black Thorn', musangking: 'Musang King', passionfruit: 'Passion' }
+const ALWAYS = ['royale', 'taster', 'blackthorn'] // always have a column; other fruit only when ordered
 
-export default async function Orders({ searchParams }: { searchParams: Promise<{ f?: string }> }) {
-  const { f = 'todo' } = await searchParams
-  const filter = FILTERS.find(x => x.key === f) ?? FILTERS[0]
-  let q = supabase.from('shop_orders').select('*').order('created_at', { ascending: false }).limit(100)
-  if (filter.statuses.length) q = q.in('status', filter.statuses)
-  const [{ data }, products, settings, counts, signups] = await Promise.all([
-    q, getProducts(true), getSettings(),
-    supabase.from('shop_orders').select('status,total,created_at').gte('created_at', new Date(Date.now() - 30 * 86400_000).toISOString()),
+export default async function Orders() {
+  const since = new Date(Date.now() - 60 * 86400_000).toISOString()
+  const [openRes, doneRes, products, settings, counts, signups] = await Promise.all([
+    supabase.from('shop_orders').select('*').in('status', OPEN_STATUSES).order('id').limit(1000),
+    supabase.from('shop_orders').select('*').eq('status', 'delivered').gte('created_at', since).order('id', { ascending: false }).limit(200),
+    getProducts(true), getSettings(),
+    supabase.from('shop_orders').select('status,total').in('status', ['paid', 'delivered']).gte('created_at', new Date(Date.now() - 30 * 86400_000).toISOString()),
     listSignups(),
   ])
   const day = (iso: string) => new Date(iso).toLocaleDateString('en-GB', { timeZone: 'Asia/Kuala_Lumpur', day: 'numeric', month: 'short' })
   const notifyRows = signups.map(x => ({ id: x.id, name: x.name, phone: x.phone, wa_id: x.wa_id, email: x.email, when: day(x.created_at), notified: x.notified_at ? day(x.notified_at) : null, wa: signupWaLink(x) }))
   const waitingN = notifyRows.filter(r => !r.notified).length
-  const orders = (data ?? []).map(o => ({ ...o, total: Number(o.total) })) as Order[]
-  const receipts = await Promise.all(orders.map(o => signedUrl(o.receipt_path)))
-  const c = counts.data ?? []
-  const needCheck = c.filter(o => o.status === 'needs_review').length
-  const toDeliver = c.filter(o => o.status === 'paid').length
-  const paid30 = c.filter(o => o.status === 'paid' || o.status === 'delivered').reduce((s, o) => s + Number(o.total), 0)
+  const orders = [...(openRes.data ?? []), ...(doneRes.data ?? [])].map(o => ({ ...o, total: Number(o.total) })) as Order[]
+  const receipts = await signedUrls(orders.map(o => o.receipt_path))
+  const today = myToday()
+  const booked = await bookedByDay()
+
+  const rows: Row[] = orders.map(o => {
+    const qty: Record<string, number> = {}
+    for (const l of o.items) qty[l.id] = (qty[l.id] ?? 0) + (l.units || l.qty)
+    const c = o.ai_check
+    return {
+      id: o.id, code: o.code, name: o.name, phone: o.phone, address: String(o.address || '').replace(/\s*\n\s*/g, ', '),
+      date: orderDate(o.delivery), deliveryNote: String(o.delivery || '').replace(/^\d{4}-\d{2}-\d{2}\s*(\([^)]*\))?\s*(·\s*)?/, ''),
+      note: o.note || '', status: o.status, total: o.total, missing: missingInfo(o), qty,
+      statusLabel: o.manual && o.status === 'awaiting_payment' ? (o.manual.payment ? 'Unpaid' : 'Not known') : PAY_LABEL[o.status] || STATUS_LABEL[o.status] || o.status,
+      lines: o.items.map(l => ({ text: `${l.qty}× ${l.variant || l.name}`, rm: rm(l.line_total) })),
+      extras: [
+        ...(o.pricing ? pricingRows(o.pricing).map(r => `${r.label}: ${r.amount < 0 ? '−' : ''}${rm(Math.abs(r.amount))}`) : []),
+        ...(o.pricing && o.pricing.delivery_fee === null ? ['Delivery fee: not charged yet, agree it on WhatsApp'] : []),
+      ],
+      ordered: new Date(o.created_at).toLocaleString('en-MY', { timeZone: 'Asia/Kuala_Lumpur', day: 'numeric', month: 'short', hour: 'numeric', minute: '2-digit' }),
+      ai: c ? { ok: c.verdict === 'match', text: c.verdict === 'match' ? `Receipt matches: ${c.amount ? rm(c.amount) : ''} on ${c.date ?? '?'}${c.bank ? ` via ${c.bank}` : ''}` : `Check this: ${c.reasons.join(' · ')}` } : null,
+      receipt: o.receipt_path ? receipts.get(o.receipt_path) ?? null : null,
+      wa: o.phone ? waLink(o.phone) : null,
+      ideas: orderDate(o.delivery) || o.status === 'delivered' ? [] : suggestDays(o.items, settings, booked),
+      waPaid: o.phone && o.status === 'paid' ? waLink(o.phone, paidMessage(o.name)) : null,
+    }
+  })
+  const used = new Set(rows.flatMap(r => Object.keys(r.qty)))
+  const cols: Col[] = products.filter(p => ALWAYS.includes(p.id) || used.has(p.id))
+    .sort((a, b) => (ALWAYS.indexOf(a.id) + 1 || 99) - (ALWAYS.indexOf(b.id) + 1 || 99) || a.sort - b.sort)
+    .map(p => ({ id: p.id, name: p.name, short: SHORT[p.id] || p.name, kg: unitKg(p.unit), group: p.id === 'royale' || p.id === 'taster' ? 'mixed' : p.id === 'blackthorn' || p.id === 'musangking' ? p.id : null }))
+
+  const open = rows.filter(r => r.status !== 'delivered')
+  const needCheck = open.filter(r => r.status === 'needs_review' || r.status === 'checking').length
+  const incomplete = open.filter(r => r.missing.length).length
+  const paid30 = (counts.data ?? []).reduce((s, o) => s + Number(o.total), 0)
 
   return (
     <>
       <div className="ph-row">
         <div>
           <h1 className="ph">Orders</h1>
-          <p className="cap">Online orders from your shop page. Tell Apple “Royale sold out” and the page updates live.</p>
+          <p className="cap">Every order by delivery date, from your shop and from Apple. Tap a row for details or to change its date.</p>
         </div>
         <CopyLink />
       </div>
 
       <div className="grid">
         <Stat label="Needs your check" value={needCheck} yes={needCheck > 0} fruit="rambutan" />
-        <Stat label="Paid, to deliver" value={toDeliver} fruit="durian" />
+        <Stat label="Orders to deliver" value={open.length} fruit="durian" />
         <Stat label="Paid (30 days)" value={rm(paid30)} fruit="passion" />
-        <Stat label="Shop" value={!settings.season_open ? 'Off-season' : settings.orders_open ? 'Open' : 'Closed'} fruit="mangosteen" />
+        <Stat label="Incomplete orders" value={incomplete} yes={incomplete > 0} fruit="mangosteen" />
       </div>
 
-      <div className="ord-filters">
-        {FILTERS.map(x => <a key={x.key} href={`/orders?f=${x.key}`} className={x.key === filter.key ? 'on' : ''}>{x.label}</a>)}
-      </div>
-
-      {orders.length === 0 ? (
-        <div className="panel"><p className="cap" style={{ margin: 0 }}>No orders here yet. Share your shop link to get the first one! 🍈</p></div>
-      ) : (
-        <div className="ord-list">
-          {orders.map((o, i) => (
-            <article key={o.id} className={`ord-card s-${o.status}`}>
-              <header>
-                <div>
-                  <b className="ord-code">{o.code}</b>
-                  <span className={`ord-pill s-${o.status}`}>{STATUS_LABEL[o.status] || o.status}</span>
-                </div>
-                <time>{new Date(o.created_at).toLocaleString('en-MY', { timeZone: 'Asia/Kuala_Lumpur', day: 'numeric', month: 'short', hour: 'numeric', minute: '2-digit' })}</time>
-              </header>
-              <div className="ord-body">
-                <div>
-                  <p className="ord-name">{o.name} · <a href={waLink(o.phone)} target="_blank" rel="noreferrer">💬 {o.phone}</a></p>
-                  {o.status === 'paid' && <a className="btn sm ord-wa" href={waLink(o.phone, paidMessage(o.name))} target="_blank" rel="noreferrer">💬 Send “it’s paid” on WhatsApp</a>}
-                  <ul className="ord-items">
-                    {o.items.map((l, j) => <li key={j}>{l.qty}× {l.variant || l.name} <span>{rm(l.line_total)}</span></li>)}
-                  </ul>
-                  {o.pricing ? pricingRows(o.pricing).map(r => <p key={r.label} className="ord-meta">{r.label}: {r.amount < 0 ? '−' : ''}{rm(Math.abs(r.amount))}</p>) : null}
-                  {o.pricing && o.pricing.delivery_fee === null ? <p className="ord-meta">🚚 Delivery fee: not charged yet — agree it on WhatsApp</p> : null}
-                  <p className="ord-total">Total <b>{rm(o.total)}</b></p>
-                  {o.address && <p className="ord-meta">📍 {o.address}</p>}
-                  {o.delivery && <p className="ord-meta">🚚 {o.delivery}</p>}
-                  {o.note && <p className="ord-meta">📝 {o.note}</p>}
-                  {o.ai_check && (
-                    <p className={`ord-ai ${o.ai_check.verdict}`}>
-                      🤖 {o.ai_check.verdict === 'match'
-                        ? `Receipt matches: ${o.ai_check.amount ? rm(o.ai_check.amount) : ''} on ${o.ai_check.date ?? '?'}${o.ai_check.bank ? ` via ${o.ai_check.bank}` : ''}`
-                        : `Check this: ${o.ai_check.reasons.join(' · ')}`}
-                    </p>
-                  )}
-                </div>
-                {receipts[i] ? (
-                  <a className="ord-receipt" href={receipts[i]!} target="_blank" rel="noreferrer"><img src={receipts[i]!} alt={`Receipt for ${o.code}`} /><span>Open receipt</span></a>
-                ) : null}
-              </div>
-              <OrderActions id={o.id} status={o.status} />
-            </article>
-          ))}
-        </div>
-      )}
+      <OrdersBoard rows={rows} cols={cols} today={today} />
 
       <h2 className="ph2" id="to-notify">🔔 To notify {waitingN ? `(${waitingN} waiting)` : ''}</h2>
       <p className="cap">People who tapped “Notify me” on the off-season page. When the gate opens, tell Apple <i>“blast the notify list”</i> — or copy the numbers into a WhatsApp broadcast list here, then mark them as messaged.</p>
@@ -116,7 +97,7 @@ export default async function Orders({ searchParams }: { searchParams: Promise<{
       </div>
 
       <h2 className="ph2">Shop settings</h2>
-      <ShopSettingsForm s={{ ...settings, hasQr: !!settings.qr_path, maps: mapsReady(), today: myToday() }} />
+      <ShopSettingsForm s={{ ...settings, hasQr: !!settings.qr_path, maps: mapsReady(), today }} />
     </>
   )
 }

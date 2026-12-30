@@ -45,7 +45,7 @@ const rmTxt = (n: number) => 'RM ' + n.toLocaleString('en-MY', { minimumFraction
 export const prettyDate = (iso: string) => new Date(iso + 'T00:00:00Z').toLocaleDateString('en-GB', { timeZone: 'UTC', day: 'numeric', month: 'short', year: 'numeric' })
 
 // Driving km from the anchor to a typed address (for the delivery fee).
-async function kmToAddress(anchor: string, address: string): Promise<number | null> {
+export async function kmToAddress(anchor: string, address: string): Promise<number | null> {
   if (!mapsReady()) return null
   try {
     const r = await fetch('https://routes.googleapis.com/directions/v2:computeRoutes', {
@@ -76,7 +76,7 @@ export type CustomerHit = { id: number; name: string; phone: string | null; addr
 const nmKey = (s: unknown) => String(s ?? '').toLowerCase().normalize('NFKD').replace(/[^a-z0-9 ]/g, ' ').replace(/\s+/g, ' ').trim()
 const phKey = (s: unknown) => String(s ?? '').replace(/\D/g, '').replace(/^60/, '0')
 
-export async function findCustomers(q: { name?: string | null; phone?: string | null }): Promise<CustomerHit[]> {
+export async function findCustomers(q: { name?: string | null; phone?: string | null; similar?: boolean }): Promise<CustomerHit[]> {
   const { data } = await supabase.from('records').select('id,title,meta').eq('category', 'customer').neq('status', 'archived').limit(5000)
   const rows = (data ?? []).filter(r => !r.meta?.merged_into && !r.meta?.removed_by_owner)
   const toHit = (r: any): CustomerHit => ({
@@ -95,7 +95,7 @@ export async function findCustomers(q: { name?: string | null; phone?: string | 
   if (!n) return []
   const names = (r: any) => [r.title, r.meta?.customer, r.meta?.contact_name].map(nmKey).filter(Boolean)
   const exact = rows.filter(r => names(r).includes(n))
-  if (exact.length) return exact.slice(0, 8).map(toHit)
+  if (exact.length && !q.similar) return exact.slice(0, 8).map(toHit)
   const toks = n.split(' ')
   return rows.filter(r => names(r).some(x => { const w = x.split(' '); return toks.every(t => w.some(y => y.startsWith(t))) }))
     .slice(0, 8).map(toHit)

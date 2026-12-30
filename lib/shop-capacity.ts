@@ -2,6 +2,7 @@ import 'server-only'
 import { supabase } from './supabase'
 import { POOLS, boxes, fits, needOf, type Need } from './shop-boxes'
 import { ASAP_SEARCH_DAYS, dayLabel, deliveryWindow, myToday } from './shop-dates'
+import { orderDate } from './order-info'
 import type { ShopSettings } from './shop'
 
 // Daily stock per delivery date, in pools (see shop-boxes). 'day_caps' in
@@ -9,17 +10,16 @@ import type { ShopSettings } from './shop'
 // with no limit that day is unlimited. Every order that isn't rejected/cancelled
 // holds its boxes (unpaid too, like product stock).
 
-// Same rule as delivery-plan's orderDate (kept here to avoid a circular import).
-const orderDate = (s: string | null | undefined) => String(s || '').match(/^(\d{4}-\d{2}-\d{2})\b/)?.[1] ?? null
 
 export type Caps = Record<string, Record<string, number>>
 export type PoolRoom = { cap: number; booked: number; left: number }
 
 // upTo: count only orders placed up to that order id — so when many people order at
 // once, the earliest ones keep their boxes and only the latecomers miss out.
-export async function bookedByDay(upTo?: number): Promise<Map<string, Need>> {
+export async function bookedByDay(upTo?: number, exceptId?: number): Promise<Map<string, Need>> {
   let q = supabase.from('shop_orders').select('delivery,items').not('status', 'in', '(rejected,cancelled)')
   if (upTo) q = q.lte('id', upTo)
+  if (exceptId) q = q.neq('id', exceptId)
   const { data } = await q
   const m = new Map<string, Need>()
   for (const o of data ?? []) {
@@ -76,6 +76,20 @@ export function shortBy(date: string, need: Need, settings: ShopSettings, booked
   const r = roomFor(date, settings.day_caps, booked)
   return Object.entries(need).filter(([p, n]) => r[p] && n > r[p].left)
     .map(([p]) => r[p].left <= 0 ? `${POOLS[p].label} is sold out` : `only ${boxes(r[p].left)} of ${POOLS[p].label} left`).join(' and ')
+}
+
+// Dates to offer for an order that has none: the soonest days with room for all of it.
+// If it is bigger than any day's limit, the days it goes over by the least instead.
+export type DayIdea = { date: string; over: string }
+export function suggestDays(items: { id: string; qty: number }[], settings: ShopSettings, booked: Map<string, Need>, count = 3): DayIdea[] {
+  const need = needOf(items)
+  if (!items.length) return []
+  const days = deliveryWindow(myToday()).filter(d => !settings.full_days.includes(d))
+  const free = days.filter(d => dayFits(d, need, settings, booked))
+  if (free.length) return free.slice(0, count).map(date => ({ date, over: '' }))
+  const short = (d: string) => { const r = roomFor(d, settings.day_caps, booked); return Object.entries(need).reduce((s, [p, n]) => s + (r[p] ? Math.max(0, n - (r[p].cap - r[p].booked)) : 0), 0) }
+  return days.map(d => ({ d, n: short(d) })).sort((a, b) => a.n - b.n || (a.d < b.d ? -1 : 1)).slice(0, count)
+    .map(x => ({ date: x.d, over: `${boxes(x.n)} over your limit` }))
 }
 
 // Two orders at the same moment could both take the last boxes: true if any pool went over.

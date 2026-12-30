@@ -145,14 +145,51 @@ export const SHOP_TOOLS = [
     },
   },
   {
+    name: 'save_manual_order',
+    description:
+      'Save (or complete) an order the owner tells you about that was not placed on the online shop. It goes on the Orders page and uses shop stock. ' +
+      'Pass ONLY what the owner actually said; leave out anything not given. The tool saves it, then asks for whatever is missing. ' +
+      'To add details to an order already saved, pass its code plus only the new details.',
+    input_schema: {
+      type: 'object' as const,
+      properties: {
+        code: { type: 'string', description: 'Only when adding to or correcting an existing manual order, e.g. "YUAN-AB12C".' },
+        customer: { type: 'string', description: 'Customer name.' },
+        phone: { type: 'string' },
+        address: { type: 'string', description: 'Full delivery address as given.' },
+        items: { type: 'array', description: 'The full order: royale (1kg), taster (500g), blackthorn (500g), or another product. When correcting, give the complete new list.',
+          items: { type: 'object', properties: { product: { type: 'string' }, qty: { type: 'integer' } }, required: ['product', 'qty'] } },
+        payment: { type: 'string', enum: ['paid', 'unpaid'], description: 'Only if the owner said so. "COD", "pay later", "pending" = unpaid. Never assume.' },
+        delivery_date: { type: 'string', description: 'YYYY-MM-DD, Malaysia time.' },
+        total: { type: 'number', description: 'Total in RM, only if the owner gave one.' },
+        note: { type: 'string', description: 'Extra delivery notes.' },
+        new_order: { type: 'boolean', description: 'true only when the owner says it is a separate, new order.' },
+      },
+    },
+  },
+  {
+    name: 'move_order',
+    description: 'Change the delivery date of any open order, online or manual. It leaves the old day and joins the new one.',
+    input_schema: {
+      type: 'object' as const,
+      properties: {
+        order: { type: 'string', description: 'Order code, or the customer name.' },
+        delivery_date: { type: 'string', description: 'New date, YYYY-MM-DD, Malaysia time.' },
+        anyway: { type: 'boolean', description: 'true only if the owner said to move it even though the day is full.' },
+      },
+      required: ['order', 'delivery_date'],
+    },
+  },
+  {
     name: 'shop_orders',
-    description: 'List recent online orders with status (waiting for payment / paid / needs your check / delivered). ' +
-      'Use for "any new orders?", "orders today", "who hasn\'t paid?".',
+    description: 'List orders, online and manual, with status (waiting for payment / paid / needs your check / delivered). ' +
+      'Use for "any new orders?", "orders today", "who hasn\'t paid?". For a DELIVERY day ("what\'s going out Saturday?", "how many Royale on 2 Jan?") pass delivery_date.',
     input_schema: {
       type: 'object' as const,
       properties: {
         status: { type: 'string', enum: ['all', 'awaiting_payment', 'needs_review', 'paid', 'delivered'], description: 'Default all.' },
-        days: { type: 'integer', description: 'How many days back. Default 3.' },
+        days: { type: 'integer', description: 'How many days back they were ordered. Default 3.' },
+        delivery_date: { type: 'string', description: 'YYYY-MM-DD: all orders to be delivered that day, with box totals.' },
       },
     },
   },
@@ -163,8 +200,16 @@ export const SHOP_TOOL_NAMES = new Set(SHOP_TOOLS.map(t => t.name))
 const log = (summary: string, detail: Record<string, unknown>) =>
   supabase.from('activity_log').insert({ username: 'apple-bot', action: 'shop.update', summary, detail })
 
-export async function runShopTool(name: string, input: any): Promise<string> {
+export async function runShopTool(name: string, input: any, by = 'apple-bot'): Promise<string> {
   try {
+    if (name === 'save_manual_order') {
+      const { saveManualOrder } = await import('./manual-orders')
+      return JSON.stringify(await saveManualOrder(input ?? {}, by))
+    }
+    if (name === 'move_order') {
+      const { moveOrderByRef } = await import('./manual-orders')
+      return JSON.stringify(await moveOrderByRef(String(input?.order || ''), String(input?.delivery_date || ''), input?.anyway === true, by))
+    }
     if (name === 'shop_stock') {
       const [products, settings] = await Promise.all([getProducts(true), getSettings()])
       return JSON.stringify({
@@ -338,14 +383,17 @@ export async function runShopTool(name: string, input: any): Promise<string> {
 
     if (name === 'shop_orders') {
       const days = Math.min(60, Math.max(1, Number(input?.days) || 3))
-      let q = supabase.from('shop_orders').select('code,name,phone,total,status,items,delivery,created_at')
-        .gte('created_at', new Date(Date.now() - days * 86400_000).toISOString()).order('created_at', { ascending: false }).limit(30)
+      const on = isIsoDate(input?.delivery_date) ? String(input.delivery_date) : null
+      let q = supabase.from('shop_orders').select('code,name,phone,total,status,items,delivery,created_at,manual').order('created_at', { ascending: false }).limit(on ? 200 : 30)
+      q = on ? q.like('delivery', `${on}%`).not('status', 'in', '(rejected,cancelled)') : q.gte('created_at', new Date(Date.now() - days * 86400_000).toISOString())
       if (input?.status && input.status !== 'all') q = q.eq('status', input.status)
       const { data } = await q
+      const totals: Record<string, number> = {}
+      for (const o of data ?? []) for (const l of o.items as any[]) totals[l.name] = (totals[l.name] ?? 0) + Number(l.qty)
       return JSON.stringify({
-        days, count: data?.length ?? 0,
+        ...(on ? { delivery_date: `${on} (${dayLabel(on)})`, box_totals: totals } : { days }), count: data?.length ?? 0,
         orders: (data ?? []).map(o => ({
-          code: o.code, customer: o.name, phone: o.phone, total: rm(Number(o.total)), status: STATUS_LABEL[o.status] || o.status,
+          code: o.code, from: o.manual ? 'manual' : 'online', customer: o.name, phone: o.phone, total: rm(Number(o.total)), status: STATUS_LABEL[o.status] || o.status,
           items: (o.items as any[]).map(l => `${l.qty}× ${l.variant || l.name}`).join(', '), delivery: o.delivery,
         })),
       })

@@ -2,13 +2,43 @@
 
 // Orders tab actions. Everyone with the Orders tab may use these; each one is
 // recorded in Admin → history.
-import { cleanFull, myToday } from '@/lib/shop-dates'
+import { cleanFull, isIsoDate, myToday } from '@/lib/shop-dates'
+import { routeFor, type RoutePlan } from '@/lib/delivery-plan'
+import { moveOrder, saveManualOrder } from '@/lib/manual-orders'
 import { revalidatePath } from 'next/cache'
 import { supabase } from '@/lib/supabase'
 import { requireUser, logActivity } from '@/lib/users'
 import { bookPaid, getSettings, notifyOwner, rejectOrder, setSetting, updateProduct } from '@/lib/shop'
 import { reopenNote } from '@/lib/shop-capacity'
 import { markNotified } from '@/lib/shop-notify'
+
+// Trips for the days on screen (saved per day, so Google is only asked when a day changes).
+export async function loadTrips(dates: string[]): Promise<Record<string, RoutePlan | null>> {
+  const me = await guard(); if (!me) return {}
+  const list = [...new Set(dates.filter(isIsoDate))].slice(0, 31)
+  return Object.fromEntries(await Promise.all(list.map(async d => [d, await routeFor(d).catch(() => null)])))
+}
+
+export async function changeDate(orderId: number, date: string, force: boolean): Promise<{ ok: true; wa: string | null } | { ok: false; full: boolean; message: string }> {
+  const me = await guard(); if (!me) return { ok: false, full: false, message: 'Please log in again.' }
+  const r = await moveOrder(orderId, date, me.username, force)
+  if (!r.ok) return { ok: false, full: r.reason === 'full', message: r.message }
+  revalidatePath('/orders')
+  return { ok: true, wa: r.wa }
+}
+
+// The "Add order" form. Anything left empty can be filled in later.
+export async function addOrder(f: { name: string; phone: string; address: string; items: { product: string; qty: number }[]; payment: string; date: string; total: string }): Promise<Res> {
+  const me = await guard(); if (!me) return { ok: false, message: 'Please log in again.' }
+  if (!f.name.trim() || !f.items.some(i => i.qty > 0)) return { ok: false, message: 'Please fill in a name and at least one box.' }
+  const r = await saveManualOrder({
+    customer: f.name, phone: f.phone, address: f.address, items: f.items.filter(i => i.qty > 0), payment: f.payment || undefined,
+    delivery_date: f.date || undefined, total: Number(f.total) || undefined, new_order: true,
+  }, me.username)
+  if (!r.ok) return { ok: false, message: r.reply.replace(/<[^>]+>/g, '') }
+  revalidatePath('/orders')
+  return { ok: true, message: `Saved ${f.name.trim()}’s order.${f.payment === 'paid' ? ' Tap ✅ in Telegram once you see the money.' : ''}` }
+}
 
 type Res = { ok: boolean; message?: string }
 const guard = async () => { try { return await requireUser('orders') } catch { return null } }

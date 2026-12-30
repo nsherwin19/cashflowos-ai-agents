@@ -11,7 +11,7 @@ export const ASAP_DAYS = 3
 export const ASAP_LABEL = 'ASAP - just feed me ❤️🔥'
 const ISO = /^\d{4}-\d{2}-\d{2}$/
 
-export const isIsoDate = (s: unknown): s is string => typeof s === 'string' && ISO.test(s) && !isNaN(Date.parse(s + 'T00:00:00Z'))
+export const isIsoDate = (s: unknown): s is string => typeof s === 'string' && ISO.test(s) && !isNaN(Date.parse(s + 'T00:00:00Z')) && new Date(s + 'T00:00:00Z').toISOString().startsWith(s)
 
 // Today's date in Malaysia, YYYY-MM-DD.
 export function myToday(now = new Date()): string {

@@ -9,6 +9,7 @@ import { needOf } from './shop-boxes'
 import { afterOrderNote, bookedByDay, dayFits, nearestDay, overbooked, reopenNote, shortBy, type Caps } from './shop-capacity'
 import { findPromo, priceOrder, pricingRows, deliveryFee, maxKm, round2, type DiscountTier, type Promo, type DeliverySettings, type Pricing } from './shop-pricing'
 import { mapsReady, readQuote } from './shop-maps'
+import type { ManualInfo } from './order-info'
 
 // ============================================================
 // YUAN SHOP — shared server logic for the public order page, the receipt
@@ -29,6 +30,7 @@ export type Order = {
   total: number; status: string; receipt_path: string | null; receipt_sha256: string | null
   ai_check: ReceiptCheck | null; customer_id: number | null; cash_in_id: number | null
   paid_at: string | null; decided_by: string | null; pricing: Pricing | null
+  manual: ManualInfo | null // set for orders told to Apple; null = placed online
 }
 export type ShopSettings = {
   orders_open: boolean; season_open: boolean; payee_name: string; announcement: string; delivery_slots: string[]; qr_path: string | null
@@ -119,7 +121,7 @@ export function linePrice(p: Product, qty: number, variantKey?: string | null): 
 }
 
 const CODE_CHARS = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789' // no 0/O/1/I mix-ups
-function newCode() {
+export function newCode() {
   const b = randomBytes(5)
   return 'YUAN-' + Array.from(b).map(x => CODE_CHARS[x % CODE_CHARS.length]).join('')
 }
@@ -436,7 +438,7 @@ export async function bookPaid(orderId: number, by: string): Promise<boolean> {
     category: 'cash_in', status: 'paid', amount: o.total, due_date: today,
     title: `Order ${o.code} — ${o.name}`,
     notes: o.items.map(l => `${l.qty}× ${l.variant || l.name}`).join(', '),
-    meta: { customer: o.name, order_code: o.code, source: 'shop', method: 'DuitNow QR', line: orderLine(o.items) },
+    meta: { customer: o.name, order_code: o.code, source: 'shop', method: o.manual ? 'Manual order' : 'DuitNow QR', line: orderLine(o.items) },
   }).select('id').single()
   await supabase.from('shop_orders').update({ customer_id: customerId, cash_in_id: ci?.id ?? null }).eq('id', o.id)
   await supabase.from('activity_log').insert({
@@ -465,7 +467,9 @@ async function upsertCustomer(o: Order): Promise<number | null> {
   const digits = (s: unknown) => String(s ?? '').replace(/\D/g, '').replace(/^60/, '0')
   const ph = digits(o.phone)
   const { data: rows } = await supabase.from('records').select('id,title,meta').eq('category', 'customer').neq('status', 'archived')
-  const hit = (rows ?? []).find(r => digits(r.meta?.phone) === ph)
+  // No phone (some manual orders) → match on the full name instead, never on "also has no phone".
+  const nm = (s: unknown) => String(s ?? '').toLowerCase().replace(/\s+/g, ' ').trim()
+  const hit = (rows ?? []).find(r => (o.customer_id && r.id === o.customer_id) || (ph ? digits(r.meta?.phone) === ph : nm(r.title) === nm(o.name)))
   if (hit) {
     if (o.address && !hit.meta?.address) {
       await supabase.from('records').update({ meta: { ...hit.meta, address: o.address } }).eq('id', hit.id)
@@ -474,7 +478,7 @@ async function upsertCustomer(o: Order): Promise<number | null> {
   }
   const { data } = await supabase.from('records').insert({
     category: 'customer', status: 'active', amount: 0, title: o.name,
-    meta: { customer: o.name, phone: o.phone, address: o.address || undefined, source: 'online order' },
+    meta: { customer: o.name, phone: o.phone || undefined, address: o.address || undefined, source: o.manual ? 'manual order' : 'online order' },
   }).select('id').single()
   return data?.id ?? null
 }
@@ -512,4 +516,12 @@ export async function updateProduct(id: string, patch: Partial<Pick<Product, 'in
   const { data, error } = await supabase.from('shop_products').update(clean).eq('id', id).select('*').single()
   if (error) throw new Error(error.message)
   return data as Product
+}
+
+// Many at once (the Orders tab): path → link.
+export async function signedUrls(paths: (string | null)[]): Promise<Map<string, string>> {
+  const list = [...new Set(paths.filter((p): p is string => !!p))]
+  if (!list.length) return new Map()
+  const { data } = await supabase.storage.from('shop').createSignedUrls(list, 3600)
+  return new Map((data ?? []).filter(d => d.path && d.signedUrl).map(d => [d.path!, d.signedUrl!] as [string, string]))
 }
