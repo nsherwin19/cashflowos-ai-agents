@@ -6,7 +6,8 @@ import { getRecords, rm, type Rec } from './records'
 import { isLive, dateOf } from './lines'
 import { sendHtml, type InlineKeyboard } from './telegram'
 import { routeButtons, routeFor, routeText, type RoutePlan } from './delivery-plan'
-import { missingInfo, type ManualInfo } from './order-info'
+import { deliveryTime, itemLines, missingInfo, orderDate, tomorrowMessage, type ManualInfo } from './order-info'
+import { getSettings } from './shop'
 import { mytToday, addDays, waLink, localDigits, OPEN_LEAD, leadButtons } from './leads'
 
 // ============================================================
@@ -480,6 +481,34 @@ export async function logSuggestions(day: string, s: Suggestion[]) {
   if (error) console.warn('[CFO] brief_suggestions write failed:', error.message)
 }
 
+// ---------- "your delivery is tomorrow" ----------
+// One WhatsApp button per customer due tomorrow, message already written.
+// A separate Telegram message, so the brief itself stays short. Null = nobody is due.
+export async function tomorrowReminders(today = mytToday()): Promise<{ text: string; keyboard: InlineKeyboard } | null> {
+  const date = addDays(today, 1)
+  const [{ data }, settings] = await Promise.all([
+    supabase.from('shop_orders').select('id,code,name,phone,delivery,items,status')
+      .in('status', ['awaiting_payment', 'checking', 'needs_review', 'paid']).like('delivery', `${date}%`).order('id'),
+    getSettings(),
+  ])
+  const all = (data ?? []).filter(o => orderDate(o.delivery) === date)
+  if (!all.length) return null
+  const time = deliveryTime(date, settings.delivery_slots)
+  const paid = all.filter(o => o.status === 'paid'), unpaid = all.filter(o => o.status !== 'paid')
+  const link = (o: any) => waLink(o.phone) ? `${waLink(o.phone)}?text=${encodeURIComponent(tomorrowMessage(o.name, date, time, o.items))}` : null
+  const line = (o: any) => `• <b>${esc(o.name)}</b> — ${esc(itemLines(o.items).join(', '))}`
+  const ready = paid.filter(link), noPhone = paid.filter(o => !link(o))
+  return {
+    text: [
+      `🚚 <b>Tell tomorrow’s customers</b> · ${dayLabel(date)}, ${time}`,
+      ready.length ? `${ready.map(line).join('\n')}\n👇 Tap a name. WhatsApp opens with the message ready, just hit send.` : '',
+      noPhone.length ? `📱 <b>No phone number</b>\n${noPhone.map(line).join('\n')}` : '',
+      unpaid.length ? `💸 <b>Due tomorrow but not paid yet</b> (no message prepared)\n${unpaid.map(line).join('\n')}` : '',
+    ].filter(Boolean).join('\n\n'),
+    keyboard: ready.slice(0, 90).map(o => [{ text: `💬 ${o.name.slice(0, 40)}`, url: link(o)! } as any]),
+  }
+}
+
 // ---------- send ----------
 export async function sendBrief(
   d: BriefData,
@@ -489,11 +518,14 @@ export async function sendBrief(
   const narrative = null // owner asked for the 3-part brief only
   const delivered: string[] = [...(opts.skip ?? [])]
   const failed: string[] = []
+  const reminders = to.some(r => r.audience === 'owner') ? await tomorrowReminders(d.today).catch(e => { console.error('[CFO] reminders:', e); return null }) : null
   for (const r of to) {
     if (delivered.includes(r.chatId)) continue
     const { text, keyboard } = renderBrief(d, { audience: r.audience, name: r.name, test: opts.test, narrative })
     const ok = await sendHtml(r.chatId, text, keyboard)
     ;(ok ? delivered : failed).push(r.chatId)
+    // Owner only: customers' phone numbers and the message buttons.
+    if (ok && r.audience === 'owner' && reminders) await sendHtml(r.chatId, reminders.text, reminders.keyboard)
   }
   return { delivered, failed }
 }

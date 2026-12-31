@@ -33,3 +33,45 @@ export function unitKg(unit: string): number | null {
   if (!m) return null
   return m[2].toLowerCase() === 'g' ? Number(m[1]) / 1000 : Number(m[1])
 }
+
+// ["1 x Royale", "2 x Taster"]
+export const itemLines = (items: unknown): string[] =>
+  (Array.isArray(items) ? items : []).map((l: any) => `${l.qty ?? 1} x ${String(l.variant || l.name || 'item').replace(/^The /, '')}`)
+
+// Unit number and jalan only: "A-1-01, Example Residence, Jalan Contoh, Taman Contoh, …" → "A-1-01, Jalan Contoh".
+// No jalan in it → the first two parts ("A-1-01, Example Soho").
+export function shortAddress(address: string | null | undefined): string {
+  const plain = (s: string) => s.toLowerCase().replace(/^(no|unit|lot)\b\.?\s*/, '').replace(/[^a-z0-9]/g, '')
+  const parts: string[] = []
+  for (const p of String(address || '').split(/[,\n]/).map(s => s.trim()).filter(Boolean)) {
+    if (!parts.some(q => plain(q) === plain(p))) parts.push(p) // "25, 25, Jalan…" → once
+  }
+  const road = parts.findIndex(p => /\b(jalan|jln|jl|lorong|lrg|persiaran|lebuh|lebuhraya|lingkungan|changkat|leboh|street|road)\b/i.test(p))
+  if (road < 0) return parts.slice(0, 2).join(', ')
+  const house = road > 1 && /^(no\.?\s*)?\d+[a-z]?$/i.test(parts[road - 1]) ? [parts[road - 1]] : []
+  return (road ? [parts[0], ...house, parts[road]] : [parts[0]]).join(', ')
+}
+
+// "Thursdays 6pm – 8pm" in the shop's slots → "6 PM – 8 PM" for a Thursday. Days without one use the evening slot.
+export function deliveryTime(date: string, slots: string[]): string {
+  const day = new Date(date + 'T00:00:00Z').toLocaleDateString('en-GB', { timeZone: 'UTC', weekday: 'long' }).toLowerCase()
+  const m = slots.find(s => s.toLowerCase().startsWith(day.slice(0, 3)))?.match(/(\d{1,2}(?::\d{2})?)\s*([ap]m)\s*[–-]\s*(\d{1,2}(?::\d{2})?)\s*([ap]m)/i)
+  return m ? `${m[1]} ${m[2].toUpperCase()} – ${m[3]} ${m[4].toUpperCase()}` : '6 PM – 8 PM'
+}
+
+// The day-before message. The owner taps it in Telegram and presses send in WhatsApp.
+export const tomorrowMessage = (name: string, date: string, time: string, items: unknown) =>
+  `Hi ${name.trim()}! 💛🍈
+
+Just a little heads-up! Your DURYUÁN delivery is tomorrow, ${dayLabel(date)}, between ${time}.
+
+Your order is:
+${itemLines(items).map(s => `• ${s}`).join('\n')}
+
+As a little family orchard juggling our day jobs, we can only pack and deliver after office hours. But rest assured, your durians are freshly harvested and packed within the day! 🌳
+
+Sorry for the late hours, and thank you so much for understanding! 🥰
+
+Hope you enjoy a sweet little treat after dinner! 💛
+
+The Yuán Family 💙`

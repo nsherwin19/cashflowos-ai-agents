@@ -238,6 +238,7 @@ export function OrdersBoard({ rows, cols, today, startPlans = {} }: { rows: Row[
   const section = (title: string, rs: Row[], date?: string, tone = '') => shown(rs).length ? (
     <section key={title} className={`ob-day ${tone}`}>
       <header><h3>{title}</h3><span>{shown(rs).length} order{shown(rs).length === 1 ? '' : 's'}</span><Fresh rows={shown(rs)} cols={cols} />
+        {date && <a className="btn sm ghost ob-print" href={`/orders/labels?date=${date}`} target="_blank" rel="noreferrer">🏷️ Print labels</a>}
         {date && view === 'route' && planning && !plans[date] ? <span className="ob-un">Planning the route…</span> : null}</header>
       {table(rs, date)}
     </section>
