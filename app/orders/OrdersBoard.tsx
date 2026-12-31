@@ -5,7 +5,7 @@ import { Fragment, useEffect, useState, useTransition } from 'react'
 import { useRouter } from 'next/navigation'
 import { dayLabel } from '@/lib/shop-dates'
 import type { RoutePlan, Trip } from '@/lib/delivery-plan'
-import { addOrder, changeDate, loadTrips } from './actions'
+import { addOrder, changeDate, loadTrips, markDelivered, undoDelivered } from './actions'
 import { OrderActions } from './OrdersClient'
 
 export type Row = {
@@ -54,7 +54,7 @@ function CopyTrip({ plan, trip }: { plan: RoutePlan; trip: Trip }) {
   }}>{done || '📋 Copy for Lalamove'}</button>
 }
 
-type Moved = { text: string; wa: string | null }
+type Moved = { text: string; wa: string | null; undo?: number }
 function MoveDate({ r, today, onMoved }: { r: Row; today: string; onMoved: (m: Moved) => void }) {
   const [date, setDate] = useState(r.date && r.date >= today ? r.date : '')
   const [warn, setWarn] = useState('')
@@ -76,7 +76,40 @@ function MoveDate({ r, today, onMoved }: { r: Row; today: string; onMoved: (m: M
   )
 }
 
-// Pending orders: one tap gives the order a date.
+// ✅ Delivered (completes the sale) and 🗓 Delay (pick another day), under every order with a date.
+function Deliver({ r, today, onMoved }: { r: Row; today: string; onMoved: (m: Moved) => void }) {
+  const [ask, setAsk] = useState<'delay' | 'money' | null>(null)
+  const [msg, setMsg] = useState('')
+  const [pending, start] = useTransition()
+  const router = useRouter()
+  const paid = r.status === 'paid', who = r.name || r.code
+  const done = (alsoPaid: boolean) => start(async () => {
+    const x = await markDelivered(r.id, alsoPaid)
+    if (!x.ok) { setMsg(x.message || 'Could not save.'); return }
+    onMoved({ text: `${who} is delivered. RM ${money(r.total)} sale completed.`, wa: null, undo: r.id }); router.refresh()
+  })
+  const flip = (a: 'delay' | 'money') => { setMsg(''); setAsk(ask === a ? null : a) }
+  return (
+    <>
+      <div className="ob-do">
+        <button type="button" className="btn sm" disabled={pending} aria-label={`Delivered: ${who}`} onClick={() => paid ? done(false) : flip('money')}>{pending ? 'Saving…' : '✅ Delivered'}</button>
+        <button type="button" className="btn sm ghost" disabled={pending} aria-expanded={ask === 'delay'} aria-label={`Delay: ${who}`} onClick={() => flip('delay')}>🗓 Delay</button>
+        <span className="ord-msg" aria-live="polite">{msg}</span>
+      </div>
+      {ask === 'money' && (r.total > 0 && r.lines.length > 0
+        ? <div className="ob-warn">This order isn’t paid yet. Did you receive RM {money(r.total)}?
+            <button type="button" className="btn sm" disabled={pending} onClick={() => done(true)}>Yes, paid and delivered</button>
+            <button type="button" className="btn sm ghost" onClick={() => setAsk(null)}>Not yet</button></div>
+        : <div className="ob-warn">This order has no items or price yet. Tell Apple what they ordered first.</div>)}
+      {ask === 'delay' && <>
+        {r.ideas.length > 0 && <Ideas r={r} onMoved={onMoved} />}
+        <div><MoveDate r={r} today={today} onMoved={onMoved} /></div>
+      </>}
+    </>
+  )
+}
+
+// One tap gives the order a (new) date.
 function Ideas({ r, onMoved }: { r: Row; onMoved: (m: Moved) => void }) {
   const [msg, setMsg] = useState('')
   const [pending, start] = useTransition()
@@ -94,6 +127,17 @@ function Ideas({ r, onMoved }: { r: Row; onMoved: (m: Moved) => void }) {
       <span className="ord-msg" aria-live="polite">{msg}</span>
     </div>
   )
+}
+
+function Undo({ id, onDone }: { id: number; onDone: () => void }) {
+  const [msg, setMsg] = useState('')
+  const [pending, start] = useTransition()
+  const router = useRouter()
+  return <><button type="button" className="btn sm ghost" disabled={pending} onClick={() => start(async () => {
+    const x = await undoDelivered(id)
+    if (!x.ok) { setMsg(x.message || 'Could not undo.'); return }
+    onDone(); router.refresh()
+  })}>↩ Undo delivered</button><span className="ord-msg" aria-live="polite">{msg}</span></>
 }
 
 function AddOrder({ cols, today, onDone }: { cols: Col[]; today: string; onDone: (text: string) => void }) {
@@ -141,8 +185,8 @@ function Table({ rows, cols, view, today, plan, open, setOpen, onMoved }: {
         <td className={`r${view === 'sales' ? ' hl' : ''}`}>{money(r.total)}</td>
         <td><span className={`ord-pill s-${r.status}`}>{r.statusLabel}</span></td>
       </tr>
-      {r.status !== 'delivered' && !r.date && r.ideas.length > 0 && (
-        <tr className="ob-idea"><td colSpan={span}><Ideas r={r} onMoved={onMoved} /></td></tr>
+      {r.status !== 'delivered' && (r.date || r.ideas.length > 0) && (
+        <tr className="ob-idea"><td colSpan={span}>{r.date ? <Deliver r={r} today={today} onMoved={onMoved} /> : <Ideas r={r} onMoved={onMoved} />}</td></tr>
       )}
       {open === r.id && (
         <tr className="ob-detail"><td colSpan={span}>
@@ -161,8 +205,9 @@ function Table({ rows, cols, view, today, plan, open, setOpen, onMoved }: {
             </div>
             {r.receipt ? <a className="ord-receipt" href={r.receipt} target="_blank" rel="noreferrer"><img src={r.receipt} alt={`Receipt for ${r.code}`} /><span>Open receipt</span></a> : null}
           </div>
-          {r.status !== 'delivered' && <MoveDate r={r} today={today} onMoved={onMoved} />}
-          <OrderActions id={r.id} status={r.status} canPay={r.total > 0 && r.lines.length > 0} />
+          {r.status !== 'delivered' && !r.date && <MoveDate r={r} today={today} onMoved={onMoved} />}
+          <OrderActions id={r.id} status={r.status} canPay={r.total > 0 && r.lines.length > 0} deliver={!r.date} />
+          {r.status === 'delivered' && <Undo id={r.id} onDone={() => setOpen(null)} />}
         </td></tr>
       )}
     </Fragment>
@@ -256,7 +301,7 @@ export function OrdersBoard({ rows, cols, today, startPlans = {} }: { rows: Row[
         </div>
       )}
       <div aria-live="polite">{moved && (
-        <p className="ob-moved">🚚 {moved.text} {moved.wa ? <a className="btn sm ord-wa" href={moved.wa} target="_blank" rel="noreferrer">💬 Send new date on WhatsApp</a> : 'There’s no phone number, so please tell them yourself.'}
+        <p className="ob-moved">{moved.undo ? '✅' : '🚚'} {moved.text} {moved.undo ? <Undo id={moved.undo} onDone={() => setMoved(null)} /> : moved.wa ? <a className="btn sm ord-wa" href={moved.wa} target="_blank" rel="noreferrer">💬 Send new date on WhatsApp</a> : 'There’s no phone number, so please tell them yourself.'}
           <button type="button" className="btn sm ghost" onClick={() => setMoved(null)}>Close</button></p>
       )}</div>
 
@@ -282,7 +327,7 @@ export function OrdersBoard({ rows, cols, today, startPlans = {} }: { rows: Row[
       {!live.length && <div className="panel ob-empty"><p className="cap">No open orders. Share your shop link, or tell Apple about a manual order. 🍈</p></div>}
 
       {done.length > 0 && (
-        <details className="ob-done"><summary>Delivered ({done.length})</summary>
+        <details className="ob-done"><summary>✅ Sales completed · {done.length} order{done.length === 1 ? '' : 's'} · RM {money(done.reduce((s, r) => s + r.total, 0))}</summary>
           {doneDates.map(d => section(d ? dayLabel(d) : 'No date', done.filter(r => (r.date ?? '') === d)))}
         </details>
       )}

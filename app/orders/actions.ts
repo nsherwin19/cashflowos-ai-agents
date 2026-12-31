@@ -61,11 +61,24 @@ export async function markNotReceived(orderId: number): Promise<Res> {
   return { ok: true }
 }
 
-export async function markDelivered(orderId: number): Promise<Res> {
+// Delivered = the sale is completed. The money must be in: a paid order already sits in
+// Cash In; for an unpaid one the person confirms the money first (alsoPaid) and it is booked now.
+export async function markDelivered(orderId: number, alsoPaid = false): Promise<Res> {
   const me = await guard(); if (!me) return { ok: false, message: 'Please log in again.' }
+  if (alsoPaid && await bookPaid(orderId, me.username)) await logActivity(me, 'shop.paid', `Marked order #${orderId} paid`, { order_id: orderId })
   const { data } = await supabase.from('shop_orders').update({ status: 'delivered' }).eq('id', orderId).eq('status', 'paid').select('code').maybeSingle()
   if (!data) return { ok: false, message: 'Only paid orders can be marked delivered.' }
   await logActivity(me, 'shop.delivered', `Order ${data.code} delivered`, { order_id: orderId })
+  revalidatePath('/orders')
+  return { ok: true }
+}
+
+// A wrong tap on Delivered: back to the paid orders still to deliver.
+export async function undoDelivered(orderId: number): Promise<Res> {
+  const me = await guard(); if (!me) return { ok: false, message: 'Please log in again.' }
+  const { data } = await supabase.from('shop_orders').update({ status: 'paid' }).eq('id', orderId).eq('status', 'delivered').select('code').maybeSingle()
+  if (!data) return { ok: false, message: 'That order is not marked delivered.' }
+  await logActivity(me, 'shop.undelivered', `Order ${data.code}: delivered undone`, { order_id: orderId })
   revalidatePath('/orders')
   return { ok: true }
 }

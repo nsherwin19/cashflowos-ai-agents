@@ -53,7 +53,7 @@ export default async function Orders() {
       ai: c ? { ok: c.verdict === 'match', text: c.verdict === 'match' ? `Receipt matches: ${c.amount ? rm(c.amount) : ''} on ${c.date ?? '?'}${c.bank ? ` via ${c.bank}` : ''}` : `Check this: ${c.reasons.join(' · ')}` } : null,
       receipt: o.receipt_path ? receipts.get(o.receipt_path) ?? null : null,
       wa: o.phone ? waLink(o.phone) : null,
-      ideas: orderDate(o.delivery) || o.status === 'delivered' ? [] : suggestDays(o.items, settings, booked),
+      ideas: o.status === 'delivered' ? [] : suggestDays(o.items, settings, booked, 4).filter(d => d.date !== orderDate(o.delivery)).slice(0, 3),
       waPaid: o.phone && o.status === 'paid' ? waLink(o.phone, paidMessage(o.name)) : null,
     }
   })
@@ -72,7 +72,7 @@ export default async function Orders() {
       <div className="ph-row">
         <div>
           <h1 className="ph">Orders</h1>
-          <p className="cap">Every order by delivery date, from your shop and from Apple. Tap a row for details or to change its date.</p>
+          <p className="cap">Every order by delivery date, from your shop and from Apple. Tap ✅ Delivered when it’s done, or 🗓 Delay to pick another day. Tap a name for details.</p>
         </div>
         <CopyLink />
       </div>
