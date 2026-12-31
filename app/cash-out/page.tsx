@@ -13,7 +13,7 @@ import { dateOf, filterByLine, getLine, isLive, lineInfo, parseLine, sp, withPar
 export const dynamic = 'force-dynamic'
 
 // meta.type on the monthly expense totals.
-const TYPE_LABEL: Record<string, string> = { delivery: '🚚 Delivery', supply: '🌱 Supply', packaging: '📦 Packaging', other: '🧾 Other' }
+const TYPE_LABEL: Record<string, string> = { delivery: '🚚 Delivery', supply: '🌱 Supply', packaging: '📦 Packaging', refund: '↩️ Refund', other: '🧾 Other' }
 const typeOf = (r: Rec) => String(r.meta?.type ?? '').toLowerCase()
 
 // The month a spend belongs to: meta.month (YYYY-MM) if set, else its date.

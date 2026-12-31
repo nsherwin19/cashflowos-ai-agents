@@ -10,7 +10,7 @@ import { OrderActions } from './OrdersClient'
 
 export type Row = {
   id: number; code: string; name: string; phone: string; address: string; date: string | null; deliveryNote: string
-  note: string; status: string; statusLabel: string; total: number; missing: string[]
+  voucher: number; note: string; status: string; statusLabel: string; total: number; missing: string[]
   qty: Record<string, number>; lines: { text: string; rm: string }[]; extras: string[]
   ideas: { date: string; over: string }[]; ordered: string; ai: { ok: boolean; text: string } | null; receipt: string | null; wa: string | null; waPaid: string | null
 }
@@ -179,6 +179,7 @@ function Table({ rows, cols, view, today, plan, open, setOpen, onMoved }: {
         <td className="ob-who">
           <button type="button" aria-expanded={open === r.id} onClick={e => { e.stopPropagation(); setOpen(open === r.id ? null : r.id) }}>{r.name || 'No name yet'}</button>
           {r.missing.length ? <small className="ob-miss">Incomplete</small> : null}
+          {r.voucher ? <small className="ob-un">🎟 Has RM{r.voucher} voucher</small> : null}
         </td>
         <td className="ob-addr">{r.address || <span className="ob-miss">No address yet</span>}</td>
         {cols.map(c => <td key={c.id} className={`n${view === 'products' ? ' hl' : ''}`}>{r.qty[c.id] || <span className="ob-nil">–</span>}</td>)}

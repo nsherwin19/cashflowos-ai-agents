@@ -1324,6 +1324,10 @@ a.shop-back { width: fit-content; }
 .ob-idea td { border-top: 0; padding-top: 0; }
 .ob-idea div { display: flex; flex-wrap: wrap; gap: 6px 8px; align-items: center; padding-left: 26px; font-size: 12.5px; color: #5A5A70; }
 .ob-idea td > div + div { margin-top: 8px; } .ob-idea .ob-move { margin: 0; padding: 0; } .ob-idea .ob-do { gap: 8px; }
+.offers { padding: 14px 16px; } .offers ul { list-style: none; margin: 0; padding: 0; } .offer-sum { margin: 0 0 6px; font-size: 13.5px; }
+.offer { display: flex; flex-wrap: wrap; gap: 8px 12px; align-items: center; padding: 11px 0; border-top: 1px solid #F0F0F5; }
+.offer > div:first-child { flex: 1 1 170px; } .offer small { display: block; font-size: 12px; color: #6A6A80; }
+.offer-do { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
 .ob-add { display: grid; grid-template-columns: repeat(auto-fill, minmax(125px, 1fr)); gap: 10px 12px; padding: 14px 16px; border-bottom: 1px solid #F0F0F5; }
 .ob-add .wide { grid-column: 1 / -1; }
 .ob-add label { display: grid; gap: 4px; font-size: 12px; font-weight: 700; color: #5A5A70; }

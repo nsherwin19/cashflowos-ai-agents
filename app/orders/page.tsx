@@ -10,6 +10,8 @@ import { OrdersBoard, type Col, type Row } from './OrdersBoard'
 import { bookedByDay, suggestDays } from '@/lib/shop-capacity'
 import { missingInfo, OPEN_STATUSES, orderDate, unitKg } from '@/lib/order-info'
 import { StockRow, ShopSettingsForm, CopyLink, NotifyList } from './OrdersClient'
+import { listOffers } from '@/lib/offers'
+import { Offers } from './Offers'
 import { listSignups, openMessage, signupWaLink } from '@/lib/shop-notify'
 
 export const dynamic = 'force-dynamic'
@@ -20,12 +22,12 @@ const ALWAYS = ['royale', 'taster', 'blackthorn'] // always have a column; other
 
 export default async function Orders() {
   const since = new Date(Date.now() - 60 * 86400_000).toISOString()
-  const [openRes, doneRes, products, settings, counts, signups] = await Promise.all([
+  const [openRes, doneRes, products, settings, counts, signups, offers] = await Promise.all([
     supabase.from('shop_orders').select('*').in('status', OPEN_STATUSES).order('id').limit(1000),
     supabase.from('shop_orders').select('*').eq('status', 'delivered').gte('created_at', since).order('id', { ascending: false }).limit(200),
     getProducts(true), getSettings(),
     supabase.from('shop_orders').select('status,total').in('status', ['paid', 'delivered']).gte('created_at', new Date(Date.now() - 30 * 86400_000).toISOString()),
-    listSignups(),
+    listSignups(), listOffers(),
   ])
   const day = (iso: string) => new Date(iso).toLocaleDateString('en-GB', { timeZone: 'Asia/Kuala_Lumpur', day: 'numeric', month: 'short' })
   const notifyRows = signups.map(x => ({ id: x.id, name: x.name, phone: x.phone, wa_id: x.wa_id, email: x.email, when: day(x.created_at), notified: x.notified_at ? day(x.notified_at) : null, wa: signupWaLink(x) }))
@@ -35,6 +37,10 @@ export default async function Orders() {
   const today = myToday()
   const booked = await bookedByDay()
 
+  // An unused voucher shows on that customer's next order, so it isn't forgotten.
+  const tel = (p: string) => p.replace(/\D/g, '').replace(/^0/, '60')
+  const voucherFor = (o: Order) => o.phone && o.status !== 'delivered' ? offers.find(v => v.status === 'voucher' && v.orderId !== o.id && v.phone && tel(v.phone) === tel(o.phone))?.voucher ?? 0 : 0
+
   const rows: Row[] = orders.map(o => {
     const qty: Record<string, number> = {}
     for (const l of o.items) qty[l.id] = (qty[l.id] ?? 0) + (l.units || l.qty)
@@ -42,7 +48,7 @@ export default async function Orders() {
     return {
       id: o.id, code: o.code, name: o.name, phone: o.phone, address: String(o.address || '').replace(/\s*\n\s*/g, ', '),
       date: orderDate(o.delivery), deliveryNote: String(o.delivery || '').replace(/^\d{4}-\d{2}-\d{2}\s*(\([^)]*\))?\s*(·\s*)?/, ''),
-      note: o.note || '', status: o.status, total: o.total, missing: missingInfo(o), qty,
+      voucher: voucherFor(o), note: o.note || '', status: o.status, total: o.total, missing: missingInfo(o), qty,
       statusLabel: o.manual && o.status === 'awaiting_payment' ? (o.manual.payment ? 'Unpaid' : 'Not known') : PAY_LABEL[o.status] || STATUS_LABEL[o.status] || o.status,
       lines: o.items.map(l => ({ text: `${l.qty}× ${l.variant || l.name}`, rm: rm(l.line_total) })),
       extras: [
@@ -85,6 +91,12 @@ export default async function Orders() {
       </div>
 
       <OrdersBoard rows={rows} cols={cols} today={today} />
+
+      {offers.length > 0 && <>
+        <h2 className="ph2" id="offers">🎁 Refunds and vouchers</h2>
+        <p className="cap">Black Thorn customers who paid the old price. Tap what they chose. A refund you’ve paid goes into Cash Out by itself.</p>
+        <Offers offers={offers} />
+      </>}
 
       <h2 className="ph2" id="to-notify">🔔 To notify {waitingN ? `(${waitingN} waiting)` : ''}</h2>
       <p className="cap">People who tapped “Notify me” on the off-season page. When the gate opens, tell Apple <i>“blast the notify list”</i> — or copy the numbers into a WhatsApp broadcast list here, then mark them as messaged.</p>

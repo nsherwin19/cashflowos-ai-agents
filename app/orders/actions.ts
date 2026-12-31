@@ -11,6 +11,7 @@ import { requireUser, logActivity } from '@/lib/users'
 import { bookPaid, getSettings, notifyOwner, rejectOrder, setSetting, updateProduct } from '@/lib/shop'
 import { reopenNote } from '@/lib/shop-capacity'
 import { markNotified } from '@/lib/shop-notify'
+import { stepOffer, type OfferStep } from '@/lib/offers'
 
 // Trips for the days on screen (saved per day, so Google is only asked when a day changes).
 export async function loadTrips(dates: string[]): Promise<Record<string, RoutePlan | null>> {
@@ -81,6 +82,15 @@ export async function undoDelivered(orderId: number): Promise<Res> {
   await logActivity(me, 'shop.undelivered', `Order ${data.code}: delivered undone`, { order_id: orderId })
   revalidatePath('/orders')
   return { ok: true }
+}
+
+// Refund-or-voucher tracker. A paid refund also goes into Cash Out.
+export async function updateOffer(id: number, step: OfferStep): Promise<Res> {
+  const me = await guard(); if (!me) return { ok: false, message: 'Please log in again.' }
+  if (!['refund', 'voucher', 'use', 'undo'].includes(step)) return { ok: false, message: 'Unknown step.' }
+  const r = await stepOffer(id, step, me.username)
+  revalidatePath('/orders')
+  return r
 }
 
 export async function cancelOrder(orderId: number): Promise<Res> {

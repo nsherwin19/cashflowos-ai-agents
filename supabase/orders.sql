@@ -40,3 +40,19 @@ begin
 end $$;
 revoke all on function shop_set_lines(bigint, jsonb) from public, anon, authenticated;
 grant execute on function shop_set_lines(bigint, jsonb) to service_role;
+
+-- Refund-or-voucher offers to past customers (e.g. after a price cut), one per order.
+--   offered → refunded (a Cash Out record is made) or voucher → used
+create table if not exists shop_offers (
+  id          bigint generated always as identity primary key,
+  order_id    bigint not null unique references shop_orders(id) on delete cascade,
+  reason      text not null default '',
+  refund      numeric not null check (refund > 0),
+  voucher     numeric not null check (voucher > 0),
+  status      text not null default 'offered' check (status in ('offered', 'refunded', 'voucher', 'used')),
+  cash_out_id bigint,
+  decided_at  timestamptz,
+  used_at     timestamptz,
+  created_at  timestamptz not null default now()
+);
+alter table shop_offers enable row level security;
