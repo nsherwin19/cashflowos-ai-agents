@@ -10,6 +10,7 @@ export const dynamic = 'force-dynamic'
 export const metadata: Metadata = {
   title: 'Order · Yuan Family Orchard',
   description: 'DURYUÁN season — fresh durian from our own orchard to your table.',
+  manifest: '/icons/shop.webmanifest', // customers who save the shop get the shop, not the staff login
 }
 
 // PUBLIC order page. Stock is read live from the database Apple updates.

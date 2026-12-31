@@ -4,7 +4,7 @@ import { PayStep } from '../OrderApp'
 import { pricingRows } from '@/lib/shop-pricing'
 
 export const dynamic = 'force-dynamic'
-export const metadata: Metadata = { title: 'Your order · Yuan Family Orchard' }
+export const metadata: Metadata = { title: 'Your order · Yuan Family Orchard', manifest: '/icons/shop.webmanifest' }
 
 // PUBLIC — "come back later" link for one order. Needs the secret ?t= token.
 export default async function OrderStatus({ params, searchParams }: { params: Promise<{ code: string }>; searchParams: Promise<{ t?: string }> }) {

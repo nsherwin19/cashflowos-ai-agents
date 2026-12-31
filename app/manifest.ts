@@ -9,7 +9,7 @@ export default function manifest(): MetadataRoute.Manifest {
     name: 'Yuan',
     short_name: 'Yuan',
     description: 'Your Money Robot — one AI HQ for the whole business.',
-    start_url: '/',
+    start_url: '/home', // not '/': that shows the shop to anyone logged out (see proxy.ts)
     scope: '/',
     display: 'standalone',
     background_color: '#FFFFFF',

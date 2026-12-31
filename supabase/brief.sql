@@ -58,7 +58,7 @@ alter table brief_suggestions enable row level security;
 --   '0 1 * * *',                       -- 01:00 UTC = 9:00am Malaysia, every day
 --   $$
 --   select net.http_get(
---     url     := 'https://cashflowos-ai-agents-phi-self.vercel.app/api/cron-daily',
+--     url     := 'https://theyuanfamily.vercel.app/api/cron-daily',
 --     headers := jsonb_build_object('Authorization', 'Bearer <PASTE_CRON_SECRET_HERE>'),
 --     timeout_milliseconds := 60000
 --   );

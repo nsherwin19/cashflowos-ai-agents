@@ -49,6 +49,15 @@ export async function proxy(req: NextRequest) {
   }
   if (!u || !u.active || u.session_version !== s.version) return toLogin()
 
+  // /home = the staff link for a phone's home screen: dashboard when logged in,
+  // the login page when not (the bare domain sends logged-out visitors to the shop).
+  if (path === '/home') {
+    const url = req.nextUrl.clone()
+    url.pathname = homeHref(u)
+    url.search = ''
+    return NextResponse.redirect(url)
+  }
+
   const tab = tabForPath(path)
   if (tab && !accessSet(u).has(tab)) {
     if (isApi) return NextResponse.json({ ok: false, reason: 'no_access' }, { status: 403 })
