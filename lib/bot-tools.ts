@@ -1,5 +1,6 @@
 import 'server-only'
 import type { Rec } from './records'
+import { seasonExpensesTool } from './expense-bot'
 import { rm, todayISO, getFunnel } from './records'
 
 // 🔒 Don't edit — this keeps your robot safe.
@@ -18,6 +19,11 @@ import { rm, todayISO, getFunnel } from './records'
 // calls it (instead of guessing) when the user is stuck, frustrated, or asks for
 // something outside these read tools.
 export const BOT_TOOLS = [
+  {
+    name: 'season_expenses',
+    description: 'What this durian season has cost so far: total, packaging, delivery and others, plus the latest expenses. Use for ANY question about expenses, spending or costs this season.',
+    input_schema: { type: 'object' as const, properties: {} },
+  },
   {
     name: 'get_cash_summary',
     description:
@@ -185,6 +191,8 @@ export function runBotTool(name: string, input: any, rows: Rec[]): string {
     if (name === 'escalate') {
       return JSON.stringify({ escalated: true, reason: String(input?.reason || 'flagged') })
     }
+
+    if (name === 'season_expenses') return seasonExpensesTool(rows)
 
     if (name === 'get_cash_summary') {
       const period: 'week' | 'month' | 'all' =

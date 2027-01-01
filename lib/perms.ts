@@ -8,7 +8,7 @@
 //          that shows RM figures (Owes column, Dashboard money).
 
 export type TabKey =
-  | 'dashboard' | 'orders' | 'shop' | 'cash-in' | 'cash-out' | 'leads' | 'customers' | 'prices'
+  | 'dashboard' | 'orders' | 'expenses' | 'shop' | 'cash-in' | 'cash-out' | 'leads' | 'customers' | 'prices'
   | 'content' | 'tasks' | 'approvals' | 'employees' | 'vault' | 'admin'
 
 export type Tab = { key: TabKey; href: string; label: string; ico: string; group: string }
@@ -19,6 +19,8 @@ export const TABS: Tab[] = [
   // without a login, so this link is just a shortcut — it never locks the shop.
   { key: 'shop', href: '/order', label: 'Online shop', ico: '🛍️', group: 'Shop' },
   { key: 'orders', href: '/orders', label: 'Orders', ico: '🛒', group: 'Shop' },
+  // What this season costs: packaging, delivery, others (screenshots welcome).
+  { key: 'expenses', href: '/expenses', label: 'Expenses', ico: '📦', group: 'Shop' },
   { key: 'cash-in', href: '/cash-in', label: 'Cash In', ico: '💰', group: 'Money' },
   { key: 'cash-out', href: '/cash-out', label: 'Cash Out', ico: '🧾', group: 'Money' },
   { key: 'leads', href: '/leads', label: 'Leads', ico: '🧲', group: 'Pipeline' },
@@ -62,6 +64,7 @@ export const homeHref = (a: Access) => visibleTabs(a)[0]?.href ?? '/login'
 export function tabForPath(path: string): TabKey | null {
   if (path === '/' || path === '') return 'dashboard'
   if (path.startsWith('/api/vault')) return 'vault'
+  if (path.startsWith('/api/expenses')) return 'expenses'
   const seg = path.split('/')[1]
   const t = TABS.find(x => x.href === '/' + seg)
   return t ? t.key : null

@@ -124,7 +124,8 @@ async function fileReceipt(agentKey: string, payload: any): Promise<any> {
   const merchant = (payload?.merchant || '').toString().trim()
   const catCol = isExpense ? 'cash_out' : 'doc'
   const label = payload?.category || (isExpense ? 'expense' : 'document')
-  const title = isExpense
+  const season = isExpense && payload?.type // a season expense: packaging / delivery / other
+  const title = season ? merchant || 'Expense' : isExpense
     ? `${merchant || 'Receipt'} — ${label}`
     : `${merchant || payload?.title || 'Document'}`
 
@@ -144,6 +145,7 @@ async function fileReceipt(agentKey: string, payload: any): Promise<any> {
         auto_filed: !!payload?.auto,
         source: 'vault',
         sha256: payload?.sha256 || undefined,
+        ...(season ? { type: payload.type, line: payload.line || 'duryuan', storage_path: payload.storage_path || undefined } : {}),
       },
     })
     .select()
@@ -178,6 +180,7 @@ async function fileReceipt(agentKey: string, payload: any): Promise<any> {
     title,
     amount: isExpense ? amount : 0,
     category: label,
+    type: season || undefined,
     vault_filed: vaultFiled,
     filed_at: new Date().toISOString(),
   }

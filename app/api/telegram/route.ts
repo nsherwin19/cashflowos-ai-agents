@@ -2,20 +2,17 @@ import Anthropic from '@anthropic-ai/sdk'
 import { SHOP_TOOLS, SHOP_TOOL_NAMES, runShopTool } from '@/lib/shop-bot'
 import { bookPaid, rejectOrder, esc, waLink, paidMessage } from '@/lib/shop'
 import { after } from 'next/server'
-import { createHash } from 'crypto'
 import { supabase, supabaseConfigured } from '@/lib/supabase'
 import {
   sendMessage,
   sendWithButtons,
   answerCallbackQuery,
   editMessageReplyMarkup,
-  getFilePath,
-  downloadFileBytes,
 } from '@/lib/telegram'
-import { loadTurns, appendTurn, bumpDailyCounter } from '@/lib/bot-memory'
+import { loadTurns, appendTurn } from '@/lib/bot-memory'
 import { getRecords, rm, todayISO } from '@/lib/records'
 import { claim, executeClaimed, summarizeResult, undoAction, runAutopilot, proposeAndNotify } from '@/lib/actions'
-import { readImage, type VisionResult } from '@/lib/vision'
+import { approvedExpense, moveExpense, runPhotoPipeline } from '@/lib/expense-bot'
 import { BOT_TOOLS, runBotTool } from '@/lib/bot-tools'
 import { BOT_ACTION_TOOLS, ACTION_TOOL_NAMES, runBotAction } from '@/lib/bot-actions'
 import { SCHEDULED } from '@/agents/registry'
@@ -57,20 +54,12 @@ const threshold = () => {
   return Number.isFinite(n) && n > 0 ? n : 200
 }
 
-// Cost guard: how many vision reads one chat may trigger per day. Keeps a stuck
-// or spammy sender from burning your Anthropic credit. Resets each day (no cron).
-const VISION_DAILY_CAP = 20
-
-// What the Vault will actually read/file. Photos are always JPEG; documents carry
-// their own mime. Anything outside this list gets a friendly "can't read that".
-const VAULT_MIME = new Set(['image/jpeg', 'image/png', 'application/pdf'])
-const MAX_FILE_BYTES = 8 * 1024 * 1024 // ~8 MB — reject bigger BEFORE downloading
-
 // The /start + /help capability card. Mirrors the read tools (bot-tools.ts) and the
 // action tools (bot-actions.ts) so the owner knows what to ask. Telegram HTML.
 const HELP_CARD =
   `👑 <b>${agentName()} · ${jarvisName()}</b> — boss of your AI agents. I run the business from your records. Ask me anything:\n\n` +
   `💰 <b>Money</b> — "cash in this week?" · "who owes me?" · "overdue invoices?"\n` +
+  `📦 <b>Season expenses</b> — send me a screenshot or type "Lalamove RM45", "bought boxes 120". Ask "how much on delivery this season?"\n` +
   `🏞️ <b>Pipeline</b> — "open leads?" · "pipeline value?" · "pending vs won?"\n` +
   `✅ <b>Tasks</b> — "what's due this week?"\n` +
   `📣 <b>Content</b> — "what's scheduled?"\n` +
@@ -293,6 +282,18 @@ async function handleCallback(cb: any): Promise<Response> {
     return Response.json({ ok: true })
   }
 
+  // Expense category buttons: exp:<recordId>:<packaging|delivery|other>
+  if (data.startsWith('exp:')) {
+    const [, idS, type] = data.split(':')
+    const r = await moveExpense(Number(idS), type)
+    await answerCallbackQuery(cbId, r.toast)
+    if (r.text && chatId) {
+      if (messageId) await editMessageReplyMarkup(chatId, messageId)
+      await sendWithButtons(chatId, r.text, r.buttons!)
+    }
+    return Response.json({ ok: true })
+  }
+
   const [verb, idStr] = data.split(':')
   const actionId = Number(idStr)
   if (!Number.isFinite(actionId) || (verb !== 'apr' && verb !== 'rej')) {
@@ -327,6 +328,11 @@ async function handleCallback(cb: any): Promise<Response> {
   if (chatId && messageId) await editMessageReplyMarkup(chatId, messageId) // strip buttons (UX)
 
   const outcome = await executeClaimed(claimed)
+  const exp = outcome.ok ? await approvedExpense(outcome.result) : null
+  if (chatId && exp) {
+    await sendWithButtons(chatId, exp.text, exp.buttons)
+    return Response.json({ ok: true })
+  }
   if (chatId) {
     await sendMessage(
       chatId,
@@ -362,7 +368,7 @@ async function handleMessage(msg: any): Promise<Response> {
   // `next dev` and prod (waitUntil from @vercel/functions does not).
   if (msg.photo || msg.document) {
     after(() =>
-      runVaultPipeline(msg).catch(e => console.error('[CFO] vault pipeline threw:', e)),
+      runPhotoPipeline(msg, threshold()).catch(e => console.error('[CFO] vault pipeline threw:', e)),
     )
     return Response.json({ ok: true })
   }
@@ -528,6 +534,9 @@ async function answerWithTools(chatId: number, text: string, apiKey: string): Pr
     `given (just a new phone, or just an address) — never ask for the missing fields first; the tool ` +
     `finds the existing customer and tells you if it needs a choice. To look up a saved address or phone, ` +
     `use search_records with category customer.\n` +
+    `EXPENSES: when the owner says they spent, paid or bought something ("Lalamove 45", "boxes RM120 yesterday", "petrol 50"), call log_expense in THIS message, ` +
+    `once for EACH separate expense. Categories: packaging, delivery, other. Never ask which category; choose the closest. Only ask if the amount is missing. ` +
+    `For "how much have I spent", "delivery cost this season", "list expenses" call season_expenses. Customers paying the owner is never an expense.\n` +
     `HONESTY: never say anything was saved, added, updated or filed unless an ACTION tool you called ` +
     `in THIS message returned status added / updated / filed — and only quote the /undo id that tool ` +
     `returned. Never reuse or invent an /undo id from earlier in the conversation.\n` +
@@ -678,177 +687,4 @@ async function answerWithTools(chatId: number, text: string, apiKey: string): Pr
     answer = '⚠️ I didn’t change the shop for that message. Please send it again, e.g. “Royale sold out” or “mangosteen 20kg left”.'
   }
   return answer
-}
-
-// ============================================================
-// runVaultPipeline — the Vault agent (§7a). Runs INSIDE after(), so the webhook
-// has already returned 200. Each step degrades to a calm Telegram reply — never a
-// hang, never a throw that surfaces to the user. LATAR mapping: see
-// agents/vault/README.md.
-// ============================================================
-async function runVaultPipeline(msg: any): Promise<void> {
-  const chatId = msg.chat?.id
-
-  // Pick the file: a photo (take the LARGEST size) or a document. Photos are JPEG.
-  let fileId: string | undefined
-  let mime = 'image/jpeg'
-  let declaredSize = 0
-  if (msg.photo?.length) {
-    const largest = msg.photo[msg.photo.length - 1]
-    fileId = largest?.file_id
-    declaredSize = Number(largest?.file_size || 0)
-    mime = 'image/jpeg'
-  } else if (msg.document) {
-    fileId = msg.document.file_id
-    declaredSize = Number(msg.document.file_size || 0)
-    mime = (msg.document.mime_type || '').toLowerCase() || 'application/octet-stream'
-  }
-  if (!fileId) return
-
-  // ASSESS — size guard BEFORE any download (reject big files cheaply).
-  if (declaredSize && declaredSize > MAX_FILE_BYTES) {
-    await sendMessage(chatId, '📁 That file is over 8 MB — too big to file. Send a smaller photo or PDF.')
-    return
-  }
-  // ASSESS — MIME allowlist. Anything else, we don't try to read.
-  if (!VAULT_MIME.has(mime)) {
-    await sendMessage(chatId, `📁 I can file photos (JPG/PNG) and PDFs. I can't read a "${mime}" file.`)
-    return
-  }
-
-  // LOOK — fetch the temporary path, then download the bytes NOW (it expires ~1h).
-  const info = await getFilePath(fileId)
-  if (!info) {
-    await sendMessage(chatId, '📁 I couldn\'t fetch that file from Telegram — try sending it again.')
-    return
-  }
-  if (info.file_size && info.file_size > MAX_FILE_BYTES) {
-    await sendMessage(chatId, '📁 That file is over 8 MB — too big to file. Send a smaller photo or PDF.')
-    return
-  }
-  const bytes = await downloadFileBytes(info.file_path)
-  if (!bytes || bytes.length === 0) {
-    await sendMessage(chatId, '📁 That file came through empty — try sending it again.')
-    return
-  }
-  if (bytes.length > MAX_FILE_BYTES) {
-    await sendMessage(chatId, '📁 That file is over 8 MB — too big to file. Send a smaller photo or PDF.')
-    return
-  }
-
-  // RECORD-guard — hash first. A file we've filed before never spends vision again.
-  const sha256 = createHash('sha256').update(bytes).digest('hex')
-  if (supabaseConfigured) {
-    const { data: existing } = await supabase
-      .from('vault_files')
-      .select('id, record_id')
-      .eq('sha256', sha256)
-      .maybeSingle()
-    if (existing) {
-      await sendMessage(chatId, '📁 Already filed — I recognized this exact file, so I didn\'t file it twice (no cost).')
-      return
-    }
-  }
-
-  // ASSESS — daily vision cap (per chat). Over the cap ⇒ friendly stop, no spend.
-  const used = await bumpDailyCounter(chatId, 'vision', todayISO())
-  if (used > VISION_DAILY_CAP) {
-    await sendMessage(chatId, `📸 You've hit today's ${VISION_DAILY_CAP}-file reading limit. It resets tomorrow — or file this one from the app.`)
-    return
-  }
-
-  // LOOK + ASSESS — ONE vision read → a small structured form (never an essay).
-  // PDFs aren't image input, so readImage returns "unsure" without spending — they
-  // flow to the 🟡 ask-path as a document, which is exactly right.
-  const base64 = bytes.toString('base64')
-  const v: VisionResult = await readImage(base64, mime)
-
-  // ACT — upload the original to the PRIVATE vault bucket (signed-URL access only).
-  let storagePath: string | null = null
-  if (supabaseConfigured) {
-    const ext = mime === 'application/pdf' ? 'pdf' : mime === 'image/png' ? 'png' : 'jpg'
-    const path = `receipts/${sha256}.${ext}`
-    const { error: upErr } = await supabase.storage
-      .from('vault')
-      .upload(path, bytes, { contentType: mime, upsert: false })
-    // A duplicate-path error just means we already stored these exact bytes — fine.
-    if (upErr && !/exist/i.test(upErr.message)) {
-      console.error('[CFO] vault upload failed:', upErr.message)
-    } else {
-      storagePath = path
-    }
-  }
-
-  // The immutable payload every downstream step reads (executor + /undo).
-  const isExpense = typeof v.amount === 'number' && v.amount > 0 && v.kind !== 'doc'
-  const payload = {
-    kind: v.kind,
-    amount: v.amount,
-    merchant: v.merchant,
-    date: v.date,
-    category: v.category,
-    sha256,
-    storage_path: storagePath,
-    mime,
-    size_bytes: bytes.length,
-    uploaded_by_chat_id: chatId,
-    idempotencyKey: `photo:${sha256}`,
-  }
-
-  // THE DIAL (§7b) — 🟢 small + confident expense ⇒ autopilot; 🟡 otherwise ⇒ ask.
-  const autopilot = isExpense && v.confidence === 'high' && (v.amount as number) <= threshold()
-
-  // ---- 🟢 AUTOPILOT: file it, then just tell them (with a /undo escape hatch). ----
-  if (autopilot) {
-    const done = await runAutopilot('expense', { ...payload, auto: true })
-    if (done) {
-      await sendMessage(
-        chatId,
-        `✅ Filed ${rm(done.result.amount)} · ${done.result.category || 'expense'}` +
-          `${payload.merchant ? ` · ${payload.merchant}` : ''} — reply <code>/undo-${done.row.id}</code> within 24h to reverse.`,
-      )
-    } else {
-      // Duplicate event or a failed executor (already recorded in Activity).
-      await sendMessage(chatId, '📁 That looked already handled — nothing was double-filed.')
-    }
-    return
-  }
-
-  // ---- 🟡 ASK-FIRST: propose + Approve/Reject buttons. ----
-  const key = isExpense ? 'expense' : 'vault'
-  const text = buildProposalText(v, threshold())
-  const row = await proposeAndNotify({
-    agentKey: key,
-    idempotencyKey: payload.idempotencyKey,
-    payload,
-    chatId,
-    text,
-  })
-  if (!row) {
-    // A proposal with this exact file already exists — don't send a second card.
-    await sendMessage(chatId, '📁 I\'m already waiting on your YES for this one — check the buttons above.')
-  }
-}
-
-// The 🟡 proposal wording. Low confidence gets the "robot unsure" flag so the human
-// double-checks the amount (the evaluation-loop teach); a clear over-threshold
-// expense states the number; a plain document just asks to file.
-function buildProposalText(v: VisionResult, limit: number): string {
-  const unsure = v.confidence === 'low'
-  const amt = typeof v.amount === 'number' ? rm(v.amount) : 'an unclear amount'
-  const bits = [v.merchant, v.date].filter(Boolean).join(' · ')
-  if (unsure) {
-    return (
-      `⚠️ <b>Robot unsure</b> — I couldn't read this clearly` +
-      `${v.missing?.length ? ` (missing: ${v.missing.join(', ')})` : ''}. ` +
-      `My best guess: ${amt}${bits ? ` · ${bits}` : ''}. Double-check, then file it?`
-    )
-  }
-  if (typeof v.amount === 'number' && v.amount > 0) {
-    return (
-      `🧾 Receipt read: <b>${amt}</b>${bits ? ` · ${bits}` : ''}. ` +
-      `That's over your RM${limit} auto-file limit — file it to Cash Out?`
-    )
-  }
-  return `🗂️ Looks like a document${v.merchant ? ` from ${v.merchant}` : ''}. File it to your Vault?`
 }

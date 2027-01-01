@@ -1348,3 +1348,37 @@ a.shop-back { width: fit-content; }
   .ord-filters button { padding: 7px 11px; font-size: 12.5px; }
   .ob-table .ord-pill { padding: 2px 6px; font-size: 10.5px; }
 }
+
+/* ── Expenses tab ─────────────────────────────────────────────── */
+.exp-btns { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
+.upload-card .btn.ghost { background: #fff; }
+.exp-note { margin: 0 0 12px; }
+.exp-sum { padding: 18px; }
+.exp-total { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: baseline; gap: 4px 12px; margin: 0 0 14px; }
+.exp-total span { font-weight: 700; color: var(--ink-soft); } .exp-total b { font-size: 28px; font-weight: 800; color: var(--navy); }
+.exp-split { display: grid; grid-template-columns: repeat(3, 1fr); gap: 16px; }
+.exp-split a { display: grid; gap: 3px; color: var(--ink); text-decoration: none; font-size: 13.5px; }
+.exp-split b { font-size: 17px; }
+.exp-split i { height: 7px; border-radius: 4px; background: var(--soft); overflow: hidden; margin-top: 4px; }
+.exp-split u { display: block; height: 100%; border-radius: 4px; }
+.exp-card { display: flex; gap: 16px; padding: 16px; }
+.exp-shot { flex: 0 0 120px; } .exp-shot img { width: 100%; max-height: 220px; object-fit: cover; object-position: top; border-radius: var(--r-13); display: block; }
+.exp-items { flex: 1; min-width: 0; display: grid; gap: 14px; align-content: start; }
+.exp-item + .exp-item { border-top: 1px solid var(--line); padding-top: 14px; }
+.exp-fields { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
+.exp-fields .w, .exp-types { grid-column: 1 / -1; }
+.exp-fields label { display: grid; gap: 4px; font-size: 12.5px; font-weight: 700; color: var(--ink-soft); min-width: 0; }
+.exp-fields input { width: 100%; min-width: 0; box-sizing: border-box; padding: 9px 11px; border: 1px solid #D5D7E3; border-radius: var(--r-8); font: inherit; font-size: 16px; font-weight: 400; color: var(--ink); background: #fff; }
+.exp-types { display: flex; flex-wrap: wrap; gap: 8px; }
+.exp-types button { border: 1px solid #D5D7E3; background: #fff; color: var(--ink); border-radius: 99px; padding: 8px 14px; font: inherit; font-size: 13.5px; font-weight: 700; cursor: pointer; }
+.exp-types button[aria-pressed="true"] { background: var(--navy); border-color: var(--navy); color: #fff; }
+.exp-warn { margin: 8px 0 0; font-size: 13px; color: #7A5A00; } .exp-items > .exp-warn { margin: 0; }
+.exp-link { border: 0; background: none; padding: 8px 0 0; font: inherit; font-size: 13px; color: var(--accent-deep); cursor: pointer; text-decoration: underline; }
+.exp-all { margin: 0 0 20px; }
+ul.exp-list { list-style: none; padding: 2px 16px; }
+.exp-row { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 12px; padding: 12px 0; }
+.exp-row + .exp-row { border-top: 1px solid var(--line); }
+.exp-what { flex: 1 1 150px; min-width: 0; overflow-wrap: anywhere; } .exp-what small { display: block; color: var(--ink-soft); font-size: 12.5px; }
+.exp-what a { color: var(--accent-deep); } .exp-amt { white-space: nowrap; }
+.exp-edit { flex-basis: 100%; display: grid; gap: 12px; padding: 8px 0 4px; }
+@media (max-width: 600px) { .exp-split { grid-template-columns: 1fr; gap: 12px; } .exp-split a { grid-template-columns: 1fr auto; } .exp-split i { grid-column: 1 / -1; } .exp-card { flex-direction: column; } .exp-shot { flex: none; width: 90px; } }

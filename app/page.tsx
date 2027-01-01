@@ -7,6 +7,8 @@ import FunnelBar from '@/app/_components/FunnelBar'
 import Stat from '@/app/_components/Stat'
 import OrchardWorld from '@/app/_components/world/OrchardWorld'
 import type { WorldSign } from '@/app/_components/world/World'
+import { SeasonSplit } from '@/app/expenses/SeasonSplit'
+import { money as spentMoney, seasonTotals } from '@/lib/expense-types'
 import LineFilter from '@/app/_components/LineFilter'
 import { ALL_LINES, filterByLine, getLine, inPeriod, isLive, lineInfo, parseLine, parsePeriod, withParams, type LineOrOther } from '@/lib/lines'
 
@@ -42,6 +44,7 @@ export default async function Dashboard({ searchParams }: { searchParams: SP }) 
   const moneyRows = filterByLine(rows.filter(r => (r.category === 'cash_in' || r.category === 'cash_out') && isLive(r)), line)
   const approvals = !!me && canUse(me, 'approvals')
   const funnel = getFunnel(rows)
+  const spent = seasonTotals(rows) // durian season costs: packaging, delivery, others
 
   // ── The Money row ───────────────────────────────────────────────
   const sum = (cat: string, statuses?: string[]) =>
@@ -166,6 +169,13 @@ export default async function Dashboard({ searchParams }: { searchParams: SP }) 
           </div>
         </section>
       </div>
+
+      {money && can('expenses') ? (
+        <section className="panel">
+          <div className="panel-head mint"><span>📦 Expenses · {spent.total ? spentMoney(spent.total) : 'none yet'}</span><Link href="/expenses" className="panel-link" style={{ whiteSpace: 'nowrap' }}>See all →</Link></div>
+          <div className="panel-body"><SeasonSplit by={spent.by} total={spent.total} /></div>
+        </section>
+      ) : null}
 
       {money ? (
         <section className="panel perf">

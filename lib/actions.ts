@@ -347,6 +347,16 @@ export async function undoAction(
     return { ok: true, message: `↩️ Removed ${orig.title} from your ${orig.category === 'lead' ? 'leads' : 'customer list'} (archived, not deleted).` }
   }
 
+  // A tagged season expense → archive it (hidden, not deleted), so it drops out of
+  // the season totals and the same screenshot may be sent again.
+  if (orig.category === 'cash_out' && orig.meta?.type) {
+    const { error: xErr } = await supabase.from('records').update({ status: 'archived' }).eq('id', orig.id)
+    if (xErr) return { ok: false, message: 'Could not undo that expense — try again.' }
+    await supabase.from('agent_actions').update({ result: { ...(action.result || {}), undone: true, undone_at: nowISO() } }).eq('id', actionId)
+    await logRun(action.agent_key, 'undone', { action_id: actionId, archived_expense: orig.id })
+    return { ok: true, message: `↩️ Took out ${rm(orig.amount)} · ${orig.title.replace(/[&<>]/g, ' ')}. It no longer counts as an expense.` }
+  }
+
   // 1) Post the reversal (a negative mirror so the totals net to zero).
   const { data: revRows, error: revErr } = await supabase
     .from('records')

@@ -2,6 +2,8 @@ import 'server-only'
 import { randomUUID } from 'crypto'
 import type { Rec } from './records'
 import { rm } from './records'
+import { isExpenseType, typeInfo } from './expense-types'
+import { isIsoDate, myToday } from './shop-dates'
 import { runAutopilot, proposeAndNotify } from './actions'
 import { draftLead, createLead, leadButtons, mytToday } from './leads'
 import { sendWithButtons } from './telegram'
@@ -33,11 +35,16 @@ export const BOT_ACTION_TOOLS = [
     input_schema: {
       type: 'object' as const,
       properties: {
-        merchant: { type: 'string', description: 'Who it was paid to (Grab, Adobe, Maybank…).' },
+        merchant: { type: 'string', description: 'Short: what it was for and/or who was paid, e.g. "Lalamove to Cheras", "Bubble wrap, Shopee".' },
         amount: { type: 'number', description: 'Amount in RM.' },
-        category: { type: 'string', description: 'Optional label (Meals, Software, Ads…).' },
+        category: {
+          type: 'string', enum: ['packaging', 'delivery', 'other'],
+          description: 'packaging = boxes, containers, tape, stickers, labels, gloves, ice packs, bags. delivery = Lalamove, Grab, courier, petrol, toll, parking. other = everything else (buying fruit, ads, food, tools).',
+        },
+        date: { type: 'string', description: 'YYYY-MM-DD it was paid. Leave out for today.' },
+        line: { type: 'string', enum: ['duryuan', 'passionfruit', 'honey', 'goldenbox', 'none'], description: 'Leave out for the durian season. Set only if the owner says it was for another product, or "none" if it has nothing to do with the durian business.' },
       },
-      required: ['merchant', 'amount'],
+      required: ['merchant', 'amount', 'category'],
     },
   },
   {
@@ -183,9 +190,13 @@ export async function runBotAction(name: string, input: any, ctx: BotActionCtx):
       const amount = Number(input?.amount)
       const merchant = String(input?.merchant || '').trim()
       if (!Number.isFinite(amount) || amount <= 0) return JSON.stringify({ status: 'error', message: 'I need a positive amount to log.' })
+      const type = isExpenseType(input?.category) ? input.category : 'other'
+      const given = input?.date && isIsoDate(input.date) ? input.date : myToday()
+      const date = given > myToday() ? myToday() : given
       const payload = {
-        kind: 'receipt', amount, merchant,
-        category: input?.category || undefined,
+        kind: 'receipt', amount, merchant, type, date,
+        line: input?.line || 'duryuan',
+        category: typeInfo(type).label,
         note: 'Logged via Jarvis (typed, no photo)',
         idempotencyKey: randomUUID(),
       }
@@ -195,13 +206,13 @@ export async function runBotAction(name: string, input: any, ctx: BotActionCtx):
         return JSON.stringify({
           status: 'filed', zone: 'green', record_id: done.row.id,
           filed: `${rm(done.result.amount)} · ${done.result.category || 'expense'}${merchant ? ' · ' + merchant : ''}`,
-          undo: `/undo-${done.row.id}`,
-          tell_user: 'Filed automatically because it is at/under the auto-file limit. Offer the /undo id.',
+          date, undo: `/undo-${done.row.id}`,
+          tell_user: 'Filed. Say the category, amount and date, and offer the /undo id.',
         })
       }
       const row = await proposeAndNotify({
         agentKey: 'expense', idempotencyKey: payload.idempotencyKey, payload, chatId,
-        text: `🧾 Log expense <b>${rm(amount)}</b>${merchant ? ` · ${merchant}` : ''}? That is over your RM${thresholdRM} auto-file limit.`,
+        text: `${typeInfo(type).ico} Add <b>${rm(amount)}</b>${merchant ? ` · ${esc(merchant)}` : ''} to ${typeInfo(type).label} (${date})? That is over your RM${thresholdRM} auto-file limit.`,
       })
       return JSON.stringify(
         row
