@@ -2,13 +2,14 @@
 
 // Orders tab actions. Everyone with the Orders tab may use these; each one is
 // recorded in Admin → history.
-import { cleanFull, isIsoDate, myToday } from '@/lib/shop-dates'
+import { cleanFull, dayLabel, isIsoDate, myToday } from '@/lib/shop-dates'
 import { routeFor, type RoutePlan } from '@/lib/delivery-plan'
 import { moveOrder, saveManualOrder } from '@/lib/manual-orders'
 import { revalidatePath } from 'next/cache'
 import { supabase } from '@/lib/supabase'
 import { requireUser, logActivity } from '@/lib/users'
 import { bookPaid, getSettings, notifyOwner, rejectOrder, setSetting, updateProduct } from '@/lib/shop'
+import { orderDate } from '@/lib/order-info'
 import { reopenNote } from '@/lib/shop-capacity'
 import { markNotified } from '@/lib/shop-notify'
 import { stepOffer, type OfferStep } from '@/lib/offers'
@@ -63,21 +64,34 @@ export async function markNotReceived(orderId: number): Promise<Res> {
 }
 
 // Delivered = the sale is completed. The money must be in: a paid order already sits in
-// Cash In; for an unpaid one the person confirms the money first (alsoPaid) and it is booked now.
-export async function markDelivered(orderId: number, alsoPaid = false): Promise<Res> {
+// Cash In; for an unpaid one the person says whether the money came ('paid' books it now) or is still
+// owed ('later': it leaves the delivery lists and waits under “Delivered, not paid yet”).
+export async function markDelivered(orderId: number, money?: 'paid' | 'later'): Promise<Res> {
   const me = await guard(); if (!me) return { ok: false, message: 'Please log in again.' }
-  if (alsoPaid && await bookPaid(orderId, me.username)) await logActivity(me, 'shop.paid', `Marked order #${orderId} paid`, { order_id: orderId })
-  const { data } = await supabase.from('shop_orders').update({ status: 'delivered' }).eq('id', orderId).eq('status', 'paid').select('code').maybeSingle()
+  const now = new Date().toISOString()
+  const { data: cur } = await supabase.from('shop_orders').select('delivery').eq('id', orderId).maybeSingle()
+  // No delivery date was ever set → it was delivered today.
+  const when = { delivered_at: now, ...(orderDate(cur?.delivery) ? {} : { delivery: `${myToday()} (${dayLabel(myToday())})` }) }
+  if (money === 'later') {
+    const { data } = await supabase.from('shop_orders').update(when).eq('id', orderId).in('status', ['awaiting_payment', 'checking', 'needs_review']).is('delivered_at', null).select('code').maybeSingle()
+    if (!data) return { ok: false, message: 'That order has changed. Please refresh the page.' }
+    await logActivity(me, 'shop.delivered', `Order ${data.code} delivered, not paid yet`, { order_id: orderId })
+    revalidatePath('/orders')
+    return { ok: true }
+  }
+  if (money === 'paid' && await bookPaid(orderId, me.username)) await logActivity(me, 'shop.paid', `Marked order #${orderId} paid`, { order_id: orderId })
+  const { data } = await supabase.from('shop_orders').update({ status: 'delivered', ...when }).eq('id', orderId).eq('status', 'paid').select('code').maybeSingle()
   if (!data) return { ok: false, message: 'Only paid orders can be marked delivered.' }
   await logActivity(me, 'shop.delivered', `Order ${data.code} delivered`, { order_id: orderId })
   revalidatePath('/orders')
   return { ok: true }
 }
 
-// A wrong tap on Delivered: back to the paid orders still to deliver.
+// A wrong tap on Delivered: back to the orders still to deliver.
 export async function undoDelivered(orderId: number): Promise<Res> {
   const me = await guard(); if (!me) return { ok: false, message: 'Please log in again.' }
-  const { data } = await supabase.from('shop_orders').update({ status: 'paid' }).eq('id', orderId).eq('status', 'delivered').select('code').maybeSingle()
+  let { data } = await supabase.from('shop_orders').update({ status: 'paid', delivered_at: null }).eq('id', orderId).eq('status', 'delivered').select('code').maybeSingle()
+  if (!data) ({ data } = await supabase.from('shop_orders').update({ delivered_at: null }).eq('id', orderId).in('status', ['awaiting_payment', 'checking', 'needs_review']).not('delivered_at', 'is', null).select('code').maybeSingle())
   if (!data) return { ok: false, message: 'That order is not marked delivered.' }
   await logActivity(me, 'shop.undelivered', `Order ${data.code}: delivered undone`, { order_id: orderId })
   revalidatePath('/orders')
@@ -95,7 +109,8 @@ export async function updateOffer(id: number, step: OfferStep): Promise<Res> {
 
 export async function cancelOrder(orderId: number): Promise<Res> {
   const me = await guard(); if (!me) return { ok: false, message: 'Please log in again.' }
-  const { data: o } = await supabase.from('shop_orders').select('code,status,cash_in_id,delivery,items').eq('id', orderId).maybeSingle()
+  const { data: o } = await supabase.from('shop_orders').select('code,status,cash_in_id,delivery,items,delivered_at').eq('id', orderId).maybeSingle()
+  if (o?.delivered_at && o.status !== 'delivered') return { ok: false, message: 'This order is already delivered. Undo the delivery first if that was a mistake.' }
   if (!o || ['cancelled', 'rejected', 'delivered'].includes(o.status)) return { ok: false, message: 'Already closed.' }
   if (o.cash_in_id) await supabase.from('records').update({ status: 'archived' }).eq('id', o.cash_in_id)
   await supabase.rpc('shop_release_order', { p_id: orderId, p_status: 'cancelled' })

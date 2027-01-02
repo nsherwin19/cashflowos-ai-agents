@@ -1286,6 +1286,7 @@ a.shop-back { width: fit-content; }
 .ob-day > header { display: flex; flex-wrap: wrap; gap: 4px 12px; align-items: baseline; padding: 13px 16px 10px; font-size: 13px; color: #5A5A70; }
 .ob-day h3 { margin: 0; font-size: 17px; font-weight: 800; color: var(--ink); }
 .ob-day.late > header { background: #FFF5D6; }
+.ob-do .ord-actions { margin: 0; padding: 0; border: 0; }
 .ob-kg { margin-left: auto; font-weight: 700; color: var(--ink); }
 .ob-table .ob-kg { margin: 0; font-weight: 600; }
 .ob-scroll { overflow-x: auto; }

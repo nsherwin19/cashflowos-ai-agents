@@ -48,7 +48,7 @@ export default async function Orders() {
     return {
       id: o.id, code: o.code, name: o.name, phone: o.phone, address: String(o.address || '').replace(/\s*\n\s*/g, ', '),
       date: orderDate(o.delivery), deliveryNote: String(o.delivery || '').replace(/^\d{4}-\d{2}-\d{2}\s*(\([^)]*\))?\s*(·\s*)?/, ''),
-      voucher: voucherFor(o), note: o.note || '', status: o.status, total: o.total, missing: missingInfo(o), qty,
+      voucher: voucherFor(o), note: o.note || '', status: o.status, handed: !!o.delivered_at && o.status !== 'delivered', total: o.total, missing: missingInfo(o), qty,
       statusLabel: o.manual && o.status === 'awaiting_payment' ? (o.manual.payment ? 'Unpaid' : 'Not known') : PAY_LABEL[o.status] || STATUS_LABEL[o.status] || o.status,
       lines: o.items.map(l => ({ text: `${l.qty}× ${l.variant || l.name}`, rm: rm(l.line_total) })),
       extras: [
@@ -59,7 +59,7 @@ export default async function Orders() {
       ai: c ? { ok: c.verdict === 'match', text: c.verdict === 'match' ? `Receipt matches: ${c.amount ? rm(c.amount) : ''} on ${c.date ?? '?'}${c.bank ? ` via ${c.bank}` : ''}` : `Check this: ${c.reasons.join(' · ')}` } : null,
       receipt: o.receipt_path ? receipts.get(o.receipt_path) ?? null : null,
       wa: o.phone ? waLink(o.phone) : null,
-      ideas: o.status === 'delivered' ? [] : suggestDays(o.items, settings, booked, 4).filter(d => d.date !== orderDate(o.delivery)).slice(0, 3),
+      ideas: o.status === 'delivered' || o.delivered_at ? [] : suggestDays(o.items, settings, booked, 4).filter(d => d.date !== orderDate(o.delivery)).slice(0, 3),
       waPaid: o.phone && o.status === 'paid' ? waLink(o.phone, paidMessage(o.name)) : null,
     }
   })
@@ -78,14 +78,14 @@ export default async function Orders() {
       <div className="ph-row">
         <div>
           <h1 className="ph">Orders</h1>
-          <p className="cap">Every order by delivery date, from your shop and from Apple. Tap ✅ Delivered when it’s done, or 🗓 Delay to pick another day. Tap a name for details.</p>
+          <p className="cap">Every order by delivery date, from your shop and from Apple. Tap ✅ Delivered when it’s done (even if they pay later), or 🗓 Delay to pick another day. Tap a name for details.</p>
         </div>
         <CopyLink />
       </div>
 
       <div className="grid">
         <Stat label="Needs your check" value={needCheck} yes={needCheck > 0} fruit="rambutan" />
-        <Stat label="Orders to deliver" value={open.length} fruit="durian" />
+        <Stat label="Orders to deliver" value={open.filter(r => !r.handed).length} fruit="durian" />
         <Stat label="Paid (30 days)" value={rm(paid30)} fruit="passion" />
         <Stat label="Incomplete orders" value={incomplete} yes={incomplete > 0} fruit="mangosteen" />
       </div>

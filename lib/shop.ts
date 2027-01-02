@@ -30,6 +30,7 @@ export type Order = {
   total: number; status: string; receipt_path: string | null; receipt_sha256: string | null
   ai_check: ReceiptCheck | null; customer_id: number | null; cash_in_id: number | null
   paid_at: string | null; decided_by: string | null; pricing: Pricing | null
+  delivered_at?: string | null // handed over; with an unpaid status the customer still owes the money
   manual: ManualInfo | null // set for orders told to Apple; null = placed online
 }
 export type ShopSettings = {
@@ -425,8 +426,10 @@ export function orderLine(items: OrderLine[]): string {
 // Book a paid order: status → paid, add the money to Cash In, and make sure the
 // buyer is in the Customers list. Safe to call twice (only the first one books).
 export async function bookPaid(orderId: number, by: string): Promise<boolean> {
+  // Already handed over (delivered first, paid later) → the sale is complete now.
+  const { data: was } = await supabase.from('shop_orders').select('delivered_at').eq('id', orderId).maybeSingle()
   const { data: claimed } = await supabase.from('shop_orders')
-    .update({ status: 'paid', paid_at: new Date().toISOString(), decided_by: by })
+    .update({ status: was?.delivered_at ? 'delivered' : 'paid', paid_at: new Date().toISOString(), decided_by: by })
     .eq('id', orderId).in('status', ['awaiting_payment', 'checking', 'needs_review'])
     .select('*').maybeSingle()
   if (!claimed) return false
@@ -452,6 +455,11 @@ export async function bookPaid(orderId: number, by: string): Promise<boolean> {
 export async function rejectOrder(orderId: number, by: string): Promise<Order | null> {
   const { data: o } = await supabase.from('shop_orders').select('*').eq('id', orderId).maybeSingle()
   if (!o || ['rejected', 'cancelled', 'delivered'].includes(o.status)) return null
+  // Already handed over: the boxes are gone and the money is still owed, so it goes back to unpaid.
+  if (o.delivered_at) {
+    await supabase.from('shop_orders').update({ status: 'awaiting_payment', decided_by: by }).eq('id', orderId).in('status', ['checking', 'needs_review'])
+    return o as Order
+  }
   if (o.cash_in_id) await supabase.from('records').update({ status: 'archived' }).eq('id', o.cash_in_id)
   await supabase.rpc('shop_release_order', { p_id: orderId, p_status: 'rejected' })
   const note = await reopenNote(o.delivery, Array.isArray(o.items) ? o.items : [], await getSettings())

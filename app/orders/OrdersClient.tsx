@@ -4,7 +4,7 @@ import { dayLabel, deliveryWindow } from '@/lib/shop-dates'
 import { useRouter } from 'next/navigation'
 import { cancelOrder, markDelivered, markNotReceived, markPaid, markSignupsNotified, removeSignup, saveProduct, saveShopSettings } from './actions'
 
-export function OrderActions({ id, status, canPay = true, deliver = true }: { id: number; status: string; canPay?: boolean; deliver?: boolean }) {
+export function OrderActions({ id, status, canPay = true, deliver = true, handed = false }: { id: number; status: string; canPay?: boolean; deliver?: boolean; handed?: boolean }) {
   const [pending, start] = useTransition()
   const [msg, setMsg] = useState('')
   const router = useRouter()
@@ -21,10 +21,10 @@ export function OrderActions({ id, status, canPay = true, deliver = true }: { id
   return (
     <footer className="ord-actions">
       {status !== 'paid' && canPay && <button className="btn sm" disabled={pending} onClick={run(markPaid)}>✅ Payment received</button>}
-      {status !== 'awaiting_payment' && status !== 'paid' && <button className="btn sm ghost" disabled={pending} onClick={run(markNotReceived, 'Mark as NOT received? The stock goes back on the shop.')}>❌ Not received</button>}
+      {status !== 'awaiting_payment' && status !== 'paid' && <button className="btn sm ghost" disabled={pending} onClick={run(markNotReceived, handed ? 'Mark as NOT received? The order stays here as delivered but unpaid.' : 'Mark as NOT received? The stock goes back on the shop.')}>❌ Not received</button>}
       {status === 'paid' && deliver && <button className="btn sm" disabled={pending} onClick={run(i => markDelivered(i))}>🚚 Delivered</button>}
       {status === 'paid' && <button className="btn sm ghost" disabled={pending} onClick={run(markNotReceived, 'Payment turned out NOT received? This takes it out of Cash In and puts the stock back.')}>❌ Not received</button>}
-      <button className="btn sm ghost" disabled={pending} onClick={run(cancelOrder, 'Cancel this order? The stock goes back on the shop.')}>Cancel order</button>
+      {!handed && <button className="btn sm ghost" disabled={pending} onClick={run(cancelOrder, 'Cancel this order? The stock goes back on the shop.')}>Cancel order</button>}
       {msg && <span className="ord-msg">{msg}</span>}
     </footer>
   )

@@ -100,7 +100,7 @@ async function driveMatrix(points: string[]): Promise<{ min: number[][]; km: num
 // The delivery trips for one date: every open order (unpaid ones are marked).
 export async function routeFor(date: string): Promise<RoutePlan | null> {
   const { data } = await supabase.from('shop_orders').select('id,code,name,phone,address,delivery,items,status,note')
-    .in('status', OPEN_STATUSES).like('delivery', `${date}%`).order('id')
+    .in('status', OPEN_STATUSES).is('delivered_at', null).like('delivery', `${date}%`).order('id')
   const all = data ?? []
   const stops: Stop[] = all.filter(o => String(o.address || '').trim()).map(o => ({
     id: o.id, code: o.code, name: o.name, phone: o.phone, address: String(o.address).replace(/\s*\n\s*/g, ', ').trim(),

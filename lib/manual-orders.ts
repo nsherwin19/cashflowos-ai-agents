@@ -263,6 +263,7 @@ export type MoveResult =
 export async function moveOrder(orderId: number, rawDate: string, by: string, force = false): Promise<MoveResult> {
   const { data } = await supabase.from('shop_orders').select('*').eq('id', orderId).maybeSingle()
   if (!data || !['awaiting_payment', 'checking', 'needs_review', 'paid'].includes(data.status)) return { ok: false, reason: 'closed', message: 'That order is already closed.' }
+  if (data.delivered_at) return { ok: false, reason: 'closed', message: 'That order is already delivered.' }
   const o = { ...data, total: Number(data.total) } as Order
   const to = fixDate(rawDate)
   if (!to) return { ok: false, reason: 'date', message: 'Please choose a date from today onwards.' }

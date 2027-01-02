@@ -384,7 +384,7 @@ export async function runShopTool(name: string, input: any, by = 'apple-bot'): P
     if (name === 'shop_orders') {
       const days = Math.min(60, Math.max(1, Number(input?.days) || 3))
       const on = isIsoDate(input?.delivery_date) ? String(input.delivery_date) : null
-      let q = supabase.from('shop_orders').select('code,name,phone,total,status,items,delivery,created_at,manual').order('created_at', { ascending: false }).limit(on ? 200 : 30)
+      let q = supabase.from('shop_orders').select('code,name,phone,total,status,items,delivery,created_at,manual,delivered_at').order('created_at', { ascending: false }).limit(on ? 200 : 30)
       q = on ? q.like('delivery', `${on}%`).not('status', 'in', '(rejected,cancelled)') : q.gte('created_at', new Date(Date.now() - days * 86400_000).toISOString())
       if (input?.status && input.status !== 'all') q = q.eq('status', input.status)
       const { data } = await q
@@ -393,7 +393,7 @@ export async function runShopTool(name: string, input: any, by = 'apple-bot'): P
       return JSON.stringify({
         ...(on ? { delivery_date: `${on} (${dayLabel(on)})`, box_totals: totals } : { days }), count: data?.length ?? 0,
         orders: (data ?? []).map(o => ({
-          code: o.code, from: o.manual ? 'manual' : 'online', customer: o.name, phone: o.phone, total: rm(Number(o.total)), status: STATUS_LABEL[o.status] || o.status,
+          code: o.code, from: o.manual ? 'manual' : 'online', customer: o.name, phone: o.phone, total: rm(Number(o.total)), status: o.delivered_at && o.status !== 'delivered' ? 'Delivered, NOT PAID yet' : STATUS_LABEL[o.status] || o.status,
           items: (o.items as any[]).map(l => `${l.qty}× ${l.variant || l.name}`).join(', '), delivery: o.delivery,
         })),
       })

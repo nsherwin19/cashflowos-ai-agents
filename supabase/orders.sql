@@ -3,6 +3,8 @@
 -- manual = null for online orders. For orders told to Apple:
 --   { "by": "...", "payment": "paid" | "unpaid" | null, "total_given": true | false }
 alter table shop_orders add column if not exists manual jsonb;
+-- Handed over to the customer. With an unpaid status = delivered, payment still owed.
+alter table shop_orders add column if not exists delivered_at timestamptz;
 
 -- Saved delivery trips per date, so Google is only asked again when a day changes.
 create table if not exists shop_routes (

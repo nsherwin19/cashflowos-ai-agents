@@ -160,7 +160,7 @@ async function handleCallback(cb: any): Promise<Response> {
       await answerCallbackQuery(cbId, 'Only the owner can approve payments.')
       return Response.json({ ok: true })
     }
-    const { data: o } = await supabase.from('shop_orders').select('code,total,status,name,phone').eq('id', orderId).maybeSingle()
+    const { data: o } = await supabase.from('shop_orders').select('code,total,status,name,phone,delivered_at').eq('id', orderId).maybeSingle()
     if (!o) { await answerCallbackQuery(cbId, 'Order not found.'); return Response.json({ ok: true }) }
     if (what === 'ok') {
       const done = await bookPaid(orderId, `telegram:${fromId}`)
@@ -170,7 +170,8 @@ async function handleCallback(cb: any): Promise<Response> {
         // Booked → plan the delivery date and the run for that day.
         let plan = ''
         let routeBtn: any[] = []
-        try {
+        if (o.delivered_at) plan = '\n🚚 Already delivered, so this sale is complete.'
+        else try {
           const { date, planned } = await planOrderDate(orderId)
           if (date) {
             plan = `\n🚚 Delivery: <b>${esc(dayLabel(date))}</b>${planned ? ' (planned from ASAP — the busiest open day within 3 days)' : ''}`
@@ -188,7 +189,7 @@ async function handleCallback(cb: any): Promise<Response> {
       const done = await rejectOrder(orderId, `telegram:${fromId}`)
       await answerCallbackQuery(cbId, done ? 'Marked not received ❌' : 'Already handled.')
       if (chatId && messageId) await editMessageReplyMarkup(chatId, messageId)
-      if (chatId && done) await sendMessage(chatId, `❌ <b>${esc(o.code)}</b> marked as payment not received. Stock is back on the shop and it’s out of Cash In. WhatsApp them if you want to sort it out.`)
+      if (chatId && done) await sendMessage(chatId, `❌ <b>${esc(o.code)}</b> marked as payment not received. ${o.delivered_at ? 'It was already delivered, so it stays on your Orders page as unpaid.' : `Stock is back on the shop and it’s out of Cash In. WhatsApp them if you want to sort it out.`}`)
     }
     return Response.json({ ok: true })
   }

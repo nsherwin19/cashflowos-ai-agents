@@ -10,7 +10,7 @@ export const OPEN_STATUSES = ['awaiting_payment', 'checking', 'needs_review', 'p
 
 type Checkable = {
   name: string; address: string | null; delivery: string | null; status: string
-  items: unknown[]; manual: ManualInfo | null
+  items: unknown[]; manual: ManualInfo | null; delivered_at?: string | null
 }
 // The five things a manual order must have. Online orders always have them.
 export function missingInfo(o: Checkable): string[] {
@@ -20,7 +20,7 @@ export function missingInfo(o: Checkable): string[] {
   if (!String(o.address || '').trim()) out.push('address')
   if (!o.items.length) out.push('what they ordered')
   if (!o.manual.payment && o.status === 'awaiting_payment') out.push('payment status (paid or unpaid)')
-  if (!orderDate(o.delivery)) out.push('delivery date')
+  if (!orderDate(o.delivery) && !o.delivered_at) out.push('delivery date')
   return out
 }
 

@@ -26,7 +26,7 @@ export type BriefOrder = {
   id: number; code: string; created_at: string; name: string; phone: string
   address: string | null; delivery: string | null; items: OrderItem[]; total: number
   status: string; customer_id: number | null; ai_check: { verdict?: string; reasons?: string[]; amount?: number; date?: string; bank?: string } | null
-  manual: ManualInfo | null
+  manual: ManualInfo | null; delivered_at?: string | null
 }
 export type BriefLead = { id: number; who: string; title: string; phone: string | null; follow_up: string | null }
 export type Suggestion = { key: string; name: string; phone: string; bought: string; when: string }
@@ -69,7 +69,7 @@ export async function loadBriefData(now = Date.now()): Promise<BriefData> {
   const [rows, ordersRes, recentShopRes, apprRes, suggestedRes, openRes, subsRes] = await Promise.all([
     getRecords(),
     supabase.from('shop_orders')
-      .select('id,code,created_at,name,phone,address,delivery,items,total,status,customer_id,ai_check,manual')
+      .select('id,code,created_at,name,phone,address,delivery,items,total,status,customer_id,ai_check,manual,delivered_at')
       .in('status', ['awaiting_payment', 'checking', 'needs_review', 'paid'])
       .gte('created_at', since60)
       .order('created_at', { ascending: true }),
@@ -293,7 +293,7 @@ export function renderBrief(
   if (d.unpaid.length) {
     const sum = d.unpaid.reduce((s, o) => s + o.total, 0)
     pay.push(`<i>Not paid yet (${d.unpaid.length}${owner ? ` · ${rm(sum)}` : ''})</i>\n` + list(d.unpaid, 8, o =>
-      `• ${esc(o.code)} <b>${esc(o.name)}</b> — ${esc(items(o))}${owner ? ` · ${rm(o.total)}` : ''} · ordered ${ago(o.created_at, now)}${wa(o.phone)}` +
+      `• ${esc(o.code)} <b>${esc(o.name)}</b> — ${esc(items(o))}${owner ? ` · ${rm(o.total)}` : ''} · ${o.delivered_at ? '<b>already delivered</b>' : `ordered ${ago(o.created_at, now)}`}${wa(o.phone)}` +
       (missingInfo(o).length ? `\n   ❓ still need: ${missingInfo(o).join(', ')} — just reply to me with it` : '')))
   }
   // 🏦 Payments waiting for the owner: receipts are NEVER booked automatically.
@@ -488,7 +488,7 @@ export async function tomorrowReminders(today = mytToday()): Promise<{ text: str
   const date = addDays(today, 1)
   const [{ data }, settings] = await Promise.all([
     supabase.from('shop_orders').select('id,code,name,phone,delivery,items,status')
-      .in('status', ['awaiting_payment', 'checking', 'needs_review', 'paid']).like('delivery', `${date}%`).order('id'),
+      .in('status', ['awaiting_payment', 'checking', 'needs_review', 'paid']).is('delivered_at', null).like('delivery', `${date}%`).order('id'),
     getSettings(),
   ])
   const all = (data ?? []).filter(o => orderDate(o.delivery) === date)

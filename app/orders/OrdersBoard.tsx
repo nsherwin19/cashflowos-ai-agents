@@ -10,7 +10,7 @@ import { OrderActions } from './OrdersClient'
 
 export type Row = {
   id: number; code: string; name: string; phone: string; address: string; date: string | null; deliveryNote: string
-  voucher: number; note: string; status: string; statusLabel: string; total: number; missing: string[]
+  voucher: number; note: string; status: string; handed: boolean; statusLabel: string; total: number; missing: string[]
   qty: Record<string, number>; lines: { text: string; rm: string }[]; extras: string[]
   ideas: { date: string; over: string }[]; ordered: string; ai: { ok: boolean; text: string } | null; receipt: string | null; wa: string | null; waPaid: string | null
 }
@@ -83,23 +83,24 @@ function Deliver({ r, today, onMoved }: { r: Row; today: string; onMoved: (m: Mo
   const [pending, start] = useTransition()
   const router = useRouter()
   const paid = r.status === 'paid', who = r.name || r.code
-  const done = (alsoPaid: boolean) => start(async () => {
-    const x = await markDelivered(r.id, alsoPaid)
+  const done = (pay?: 'paid' | 'later') => start(async () => {
+    const x = await markDelivered(r.id, pay)
     if (!x.ok) { setMsg(x.message || 'Could not save.'); return }
-    onMoved({ text: `${who} is delivered. RM ${money(r.total)} sale completed.`, wa: null, undo: r.id }); router.refresh()
+    onMoved({ text: pay === 'later' ? `${who} is delivered. RM ${money(r.total)} still to be paid.` : `${who} is delivered. RM ${money(r.total)} sale completed.`, wa: null, undo: r.id }); router.refresh()
   })
   const flip = (a: 'delay' | 'money') => { setMsg(''); setAsk(ask === a ? null : a) }
   return (
     <>
       <div className="ob-do">
-        <button type="button" className="btn sm" disabled={pending} aria-label={`Delivered: ${who}`} onClick={() => paid ? done(false) : flip('money')}>{pending ? 'Saving…' : '✅ Delivered'}</button>
-        <button type="button" className="btn sm ghost" disabled={pending} aria-expanded={ask === 'delay'} aria-label={`Delay: ${who}`} onClick={() => flip('delay')}>🗓 Delay</button>
+        <button type="button" className="btn sm" disabled={pending} aria-label={`Delivered: ${who}`} onClick={() => paid ? done() : flip('money')}>{pending ? 'Saving…' : '✅ Delivered'}</button>
+        {r.date && <button type="button" className="btn sm ghost" disabled={pending} aria-expanded={ask === 'delay'} aria-label={`Delay: ${who}`} onClick={() => flip('delay')}>🗓 Delay</button>}
         <span className="ord-msg" aria-live="polite">{msg}</span>
       </div>
       {ask === 'money' && (r.total > 0 && r.lines.length > 0
         ? <div className="ob-warn">This order isn’t paid yet. Did you receive RM {money(r.total)}?
-            <button type="button" className="btn sm" disabled={pending} onClick={() => done(true)}>Yes, paid and delivered</button>
-            <button type="button" className="btn sm ghost" onClick={() => setAsk(null)}>Not yet</button></div>
+            <button type="button" className="btn sm" disabled={pending} onClick={() => done('paid')}>Yes, paid and delivered</button>
+            <button type="button" className="btn sm ghost" disabled={pending} onClick={() => done('later')}>Delivered, not paid yet</button>
+            <button type="button" className="btn sm ghost" onClick={() => setAsk(null)}>Close</button></div>
         : <div className="ob-warn">This order has no items or price yet. Tell Apple what they ordered first.</div>)}
       {ask === 'delay' && <>
         {r.ideas.length > 0 && <Ideas r={r} onMoved={onMoved} />}
@@ -186,8 +187,10 @@ function Table({ rows, cols, view, today, plan, open, setOpen, onMoved }: {
         <td className={`r${view === 'sales' ? ' hl' : ''}`}>{money(r.total)}</td>
         <td><span className={`ord-pill s-${r.status}`}>{r.statusLabel}</span></td>
       </tr>
-      {r.status !== 'delivered' && (r.date || r.ideas.length > 0) && (
-        <tr className="ob-idea"><td colSpan={span}>{r.date ? <Deliver r={r} today={today} onMoved={onMoved} /> : <Ideas r={r} onMoved={onMoved} />}</td></tr>
+      {r.status !== 'delivered' && (
+        <tr className="ob-idea"><td colSpan={span}>{r.handed
+          ? <div className="ob-do"><OrderActions id={r.id} status={r.status} canPay={r.total > 0 && r.lines.length > 0} handed /><Undo id={r.id} onDone={() => setOpen(null)} /></div>
+          : <>{!r.date && r.ideas.length > 0 && <Ideas r={r} onMoved={onMoved} />}<Deliver r={r} today={today} onMoved={onMoved} /></>}</td></tr>
       )}
       {open === r.id && (
         <tr className="ob-detail"><td colSpan={span}>
@@ -206,8 +209,8 @@ function Table({ rows, cols, view, today, plan, open, setOpen, onMoved }: {
             </div>
             {r.receipt ? <a className="ord-receipt" href={r.receipt} target="_blank" rel="noreferrer"><img src={r.receipt} alt={`Receipt for ${r.code}`} /><span>Open receipt</span></a> : null}
           </div>
-          {r.status !== 'delivered' && !r.date && <MoveDate r={r} today={today} onMoved={onMoved} />}
-          <OrderActions id={r.id} status={r.status} canPay={r.total > 0 && r.lines.length > 0} deliver={!r.date} />
+          {r.status !== 'delivered' && !r.handed && !r.date && <MoveDate r={r} today={today} onMoved={onMoved} />}
+          {!r.handed && <OrderActions id={r.id} status={r.status} canPay={r.total > 0 && r.lines.length > 0} deliver={false} />}
           {r.status === 'delivered' && <Undo id={r.id} onDone={() => setOpen(null)} />}
         </td></tr>
       )}
@@ -258,7 +261,8 @@ export function OrdersBoard({ rows, cols, today, startPlans = {} }: { rows: Row[
   const [adding, setAdding] = useState(false)
   const [added, setAdded] = useState('')
 
-  const live = rows.filter(r => r.status !== 'delivered')
+  const live = rows.filter(r => r.status !== 'delivered' && !r.handed)
+  const owing = rows.filter(r => r.handed)
   const late = live.filter(r => r.date && r.date < today)
   const undated = live.filter(r => !r.date)
   const next = live.filter(r => r.date && r.date >= today)
@@ -283,7 +287,7 @@ export function OrdersBoard({ rows, cols, today, startPlans = {} }: { rows: Row[
   )
   const section = (title: string, rs: Row[], date?: string, tone = '') => shown(rs).length ? (
     <section key={title} className={`ob-day ${tone}`}>
-      <header><h3>{title}</h3><span>{shown(rs).length} order{shown(rs).length === 1 ? '' : 's'}</span><Fresh rows={shown(rs)} cols={cols} />
+      <header><h3>{title}</h3><span>{shown(rs).length} order{shown(rs).length === 1 ? '' : 's'}</span>{!tone.includes('owing') && <Fresh rows={shown(rs)} cols={cols} />}
         {date && <a className="btn sm ghost ob-print" href={`/orders/labels?date=${date}`} target="_blank" rel="noreferrer">🏷️ Print labels</a>}
         {date && view === 'route' && planning && !plans[date] ? <span className="ob-un">Planning the route…</span> : null}</header>
       {table(rs, date)}
@@ -315,6 +319,7 @@ export function OrdersBoard({ rows, cols, today, startPlans = {} }: { rows: Row[
           </table></div></section>
       )}
 
+      {section('Delivered, not paid yet', owing, undefined, 'late owing')}
       {section('Not marked delivered', late, undefined, 'late')}
       <section className="ob-day pend">
         <header><h3>Pending</h3><span>{shown(undated).length ? `${shown(undated).length} order${shown(undated).length === 1 ? '' : 's'} without a delivery date` : 'Every order has a delivery date'}</span>
